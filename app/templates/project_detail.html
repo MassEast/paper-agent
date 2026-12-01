@@ -1237,6 +1237,7 @@
                         placeholder="Describe what you're working on. The AI will use this to find relevant papers."
                         style="width: 100%; background-color: var(--paper-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 12px 16px; color: var(--ink-1); outline: none; min-height: 140px; resize: vertical;"
                         oninput="checkDirty()">{{ project.research_interest or "" }}</textarea>
+                    <p class="text-xs" id="ri-hint" style="color: var(--ink-4); margin-top: 6px; line-height: 1.45;">Any way of writing it works. Every topic you list counts as relevant, not only your main one. If there are topics you want left out, you can name them too (e.g. "Not of interest: ..."); papers on those are rejected.</p>
                     <div class="flex justify-between items-center mt-3">
                         <p class="text-xs" id="ri-count" style="color: var(--ink-4); min-height: 1lh;"></p>
                         <button class="focus-ring" type="submit" id="save-btn"
@@ -1250,9 +1251,9 @@
                 <div style="display: flex; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle);">
                     {% if project.research_interest %}
             <button type="button" class="focus-ring rw-chip-btn section-tool" id="rescreen-btn" hx-on::after-request="closeDrawers()"
-                data-tip="For everyone in this project: re-checks every paper in New Papers against the saved research interest and Collection, with the same two-step screen a crawl uses. Papers that no longer fit go to Trash (restorable); papers someone voted on, wrote notes on or asked the chat about are left alone."
+                data-tip="For everyone in this project: re-checks every paper in New Papers against the saved research interest and Collection, with the same two-step screen a crawl uses. Papers that no longer fit and that nobody has worked on go to Trash (restorable); papers someone added by hand, put back, voted on, wrote notes on or asked the chat about stay in New Papers."
                 hx-post="/projects/{{ project.slug }}/rescreen" hx-target="#rescreen-status" hx-swap="outerHTML"
-                hx-confirm="Re-screen New Papers for everyone in this project, against the saved research interest? Papers that no longer fit move to Trash (you can restore them). Papers already screened against this exact interest and collection are skipped, and so are papers someone voted on, wrote notes on or asked the chat about.">
+                hx-confirm="Re-screen all New Papers (for everyone in this project) against the saved research interest?&#10;&#10;Papers that no longer fit and that nobody has worked on move to Trash. You can restore them from there.&#10;&#10;Worked on means someone added it by hand, put it back from Trash or Collection, voted on it, wrote notes on it or asked the chat about it. Those papers stay in New Papers either way.&#10;&#10;Papers already screened against this exact interest and Collection are skipped.">
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="/static/icons.svg#icon-rotate-ccw"></use></svg>
                 Re-screen
             </button>

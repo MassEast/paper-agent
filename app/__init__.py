@@ -202,6 +202,9 @@ def create_app():
             "ALTER TABLE paper_summaries ADD COLUMN previous_summary TEXT",
             "ALTER TABLE paper_member_states ADD COLUMN version_seen INTEGER",
             "ALTER TABLE project_papers ADD COLUMN version_seen INTEGER",
+            "ALTER TABLE project_papers ADD COLUMN put_back_at DATETIME",
+            "ALTER TABLE project_papers ADD COLUMN reject_reason TEXT",
+            "ALTER TABLE screened_papers ADD COLUMN reason TEXT",
             SUMMARY_VERSION_BACKFILL_SQL,
         ]
         for _sql in _migrations:

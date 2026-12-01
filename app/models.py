@@ -348,6 +348,12 @@ class ProjectPaper(db.Model):
     # for that re-read too. None: never screened (added by hand, copied) or screened before this was recorded
     screen_source = db.Column(db.Text)
     trashed_reason = db.Column(db.Text)  # why an automatic step moved it to Trash; None when trashed by hand
+    # When someone last put the paper back into New Papers by hand (Restore from Trash, Move to New Papers).
+    # Re-screen and the nightly full-text re-read leave such papers alone, so they don't trash them again.
+    put_back_at = db.Column(db.DateTime)
+    # Why the relevance screen rejected the paper (since 2026-11-30): set when Re-screen or the nightly full-text
+    # re-read moves it to Trash, or when someone adds by hand a paper a crawl had rejected (from ScreenedPaper).
+    reject_reason = db.Column(db.Text)
     # How the paper came into this project: "crawl" (nightly or Find Papers, via New Papers), "manual" (added
     # by URL), "copied" / "moved" (Copy / Move from origin_project_id). None: from before this was recorded
     # and not safely inferable (see the backfill in create_app).
@@ -562,6 +568,7 @@ class ScreenedPaper(db.Model):
     screening_hash = db.Column(db.Text, nullable=False)
     is_relevant = db.Column(db.Boolean, nullable=False)
     screened_at = db.Column(db.DateTime, default=datetime.utcnow)
+    reason = db.Column(db.Text)  # for a reject: the LLM's one sentence on why not (since 2026-11-30)
 
     project = db.relationship("Project", backref=db.backref("screened_papers", cascade="all, delete-orphan"))
 

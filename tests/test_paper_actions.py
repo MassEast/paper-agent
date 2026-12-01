@@ -62,7 +62,7 @@ def _link(project_id, paper_id):
 
 # ── Why it's relevant ─────────────────────────────────────────────────────────
 
-def test_deep_check_returns_why_only_when_relevant(app):
+def test_deep_check_returns_why_or_why_not(app):
     from app.crawl import _screen_paper_deep
     with app.app_context():
         with patch("app.crawl._llm_json", return_value=make_llm_json_response(FAKE_RELEVANCE_YES)):
@@ -70,7 +70,7 @@ def test_deep_check_returns_why_only_when_relevant(app):
         assert (relevant, reason, why) == (True, "relevant", FAKE_RELEVANCE_YES["reason"])
         with patch("app.crawl._llm_json", return_value=make_llm_json_response(FAKE_RELEVANCE_NO)):
             relevant, _, _, _, _, why = _screen_paper_deep("T", "A", "full", "interest", [])
-        assert (relevant, why) == (False, "")
+        assert (relevant, why) == (False, FAKE_RELEVANCE_NO["reason"])
 
 
 def test_summary_prompt_does_not_get_the_research_interest(app):
@@ -227,7 +227,7 @@ def test_transfer_menu_lists_other_projects(app, logged_in, two_projects):
 def _quick(title, abstract, research_interest, refs):
     verdict = {"Off topic": (False, "not-relevant"), "Garbled": (False, "parse-failed")}
     relevant, reason = verdict.get(title, (True, "relevant"))
-    return relevant, reason, "m", 1, 1
+    return relevant, reason, "m", 1, 1, "Not about attention." if reason == "not-relevant" else ""
 
 
 def _deep(title, abstract, content, research_interest, refs):
@@ -262,6 +262,8 @@ def test_rescreen_trashes_clear_rejects_and_keeps_the_rest(app, two_projects):
             assert (state["total"], state["checked"], state["skipped"]) == (4, 4, 1)
             assert (state["trashed"], state["kept"], state["status"]) == (1, 3, "done")
             assert _link(src.id, papers["Off topic"]).trashed_at is not None
+            assert _link(src.id, papers["Off topic"]).relevance_reason == "old"  # kept: shown as "seemed relevant earlier"
+            assert _link(src.id, papers["Off topic"]).reject_reason == "Not about attention."
             assert _link(src.id, papers["Garbled"]).trashed_at is None  # unsure → kept
             assert _link(src.id, papers["Garbled"]).relevance_reason == "old"
             assert _link(src.id, papers["Still fits"]).relevance_reason == "Fresh reason for Still fits"
@@ -271,6 +273,7 @@ def test_rescreen_trashes_clear_rejects_and_keeps_the_rest(app, two_projects):
             # Clear verdicts are cached for the next crawl/re-screen, parse failures aren't
             cached = {sp.arxiv_id: sp.is_relevant for sp in ScreenedPaper.query.filter_by(project_id=src.id)}
             assert cached["2601.10000"] is False and cached["2601.10001"] is True
+            assert ScreenedPaper.query.filter_by(project_id=src.id, arxiv_id="2601.10000").one().reason == "Not about attention."
             assert "2601.10002" not in cached
         finally:
             ProjectPaper.query.filter(ProjectPaper.paper_id.in_(papers.values())).delete()
@@ -289,7 +292,7 @@ def test_rescreen_leaves_papers_collected_meanwhile_alone(app, two_projects):
             pp = ProjectPaper.query.filter_by(project_id=ids["src"], paper_id=ids["new"]).first()
             pp.manual_tag = "related"
             db.session.commit()
-        return False, "not-relevant", "m", 1, 1
+        return False, "not-relevant", "m", 1, 1, ""
 
     with app.app_context():
         crawl._rescreen_tasks.pop(ids["src"], None)
@@ -301,8 +304,9 @@ def test_rescreen_leaves_papers_collected_meanwhile_alone(app, two_projects):
 
 
 def test_rescreen_leaves_papers_someone_worked_on_alone(app, two_projects):
-    """Re-screen acts for the whole project, whoever starts it: papers with notes, a vote or a paper chat stay in
-    New Papers even when they no longer fit, and are not sent to the model at all."""
+    """Re-screen acts for the whole project, whoever starts it: papers someone added by hand (to New Papers) or
+    that have notes, a vote or a paper chat stay in New Papers even when they no longer fit, and are not sent to
+    the model at all."""
     from app import crawl, members
     ids = two_projects
     with app.app_context():
@@ -310,11 +314,12 @@ def test_rescreen_leaves_papers_someone_worked_on_alone(app, two_projects):
         src.per_person = True
         felix = members.add(src, "Felix", "felix@example.org")
         made = {}
-        for i, kind in enumerate(["notes", "vote", "chat", "nothing"]):
+        for i, kind in enumerate(["notes", "vote", "chat", "manual", "nothing"]):
             p = Paper(arxiv_id=f"2601.2000{i}", title="Off topic", abstract="x", source="arxiv")
             db.session.add(p)
             db.session.flush()
-            pp = ProjectPaper(project_id=src.id, paper_id=p.id, notes="keep an eye on this" if kind == "notes" else None)
+            pp = ProjectPaper(project_id=src.id, paper_id=p.id, notes="keep an eye on this" if kind == "notes" else None,
+                              origin="manual" if kind == "manual" else "crawl")
             db.session.add(pp)
             db.session.flush()
             if kind == "vote":
@@ -328,9 +333,9 @@ def test_rescreen_leaves_papers_someone_worked_on_alone(app, two_projects):
             with patch("app.crawl._screen_paper_quick", side_effect=_quick) as quick, \
                  patch("app.crawl._screen_paper_deep", side_effect=_deep):
                 state = crawl.run_rescreen(src.id)
-            assert state["worked_on"] == 3 and state["trashed"] == 1
+            assert state["worked_on"] == 4 and state["trashed"] == 1
             assert quick.call_count == 2  # "nothing" and the fixture's "New One"
-            for kind in ("notes", "vote", "chat"):
+            for kind in ("notes", "vote", "chat", "manual"):
                 assert _link(src.id, made[kind]).trashed_at is None, kind
             assert _link(src.id, made["nothing"]).trashed_at is not None
         finally:
@@ -342,6 +347,35 @@ def test_rescreen_leaves_papers_someone_worked_on_alone(app, two_projects):
                 db.session.delete(db.session.get(Paper, pid))
             db.session.delete(felix)
             db.session.commit()
+
+
+def test_rescreen_leaves_papers_someone_put_back_alone(app, logged_in, two_projects):
+    """A paper Re-screen trashed and someone restored, or one moved from Collection back to New Papers, is a
+    person's decision: the next Re-screen (and the nightly full-text re-read) must not trash it again."""
+    from app import crawl
+    ids = two_projects
+    reject = lambda *a: (False, "not-relevant", "m", 1, 1, "")  # noqa: E731
+    with app.app_context():
+        crawl._rescreen_tasks.pop(ids["src"], None)
+        with patch("app.crawl._screen_paper_quick", side_effect=reject):
+            assert crawl.run_rescreen(ids["src"])["trashed"] == 1
+        assert _link(ids["src"], ids["new"]).trashed_at is not None
+    logged_in.post("/paper/2601.00001/restore", data={"project_id": ids["src"]})
+    logged_in.post("/paper/2601.00002/tag", data={"project_id": ids["src"], "tag": ""})  # Move to New Papers
+    with app.app_context():
+        for pid in (ids["new"], ids["coll"]):
+            pp = _link(ids["src"], pid)
+            assert pp.put_back_at is not None and pp.manual_tag is None and pp.trashed_at is None
+            pp.screen_source = "abstract"  # would otherwise qualify for the nightly re-read
+        db.session.commit()
+        crawl._rescreen_tasks.pop(ids["src"], None)
+        with patch("app.crawl._screen_paper_quick", side_effect=reject) as quick:
+            state = crawl.run_rescreen(ids["src"])
+        assert quick.call_count == 0 and state["trashed"] == 0 and state["worked_on"] == 2
+        with patch("app.crawl._screen_paper_deep") as deep:
+            assert crawl.refresh_from_full_text(ids["src"])["total"] == 0
+        deep.assert_not_called()
+        crawl._rescreen_tasks.pop(ids["src"], None)
 
 
 def test_rescreen_route_needs_a_research_interest(app, logged_in, two_projects):
@@ -421,7 +455,7 @@ def test_move_from_card_menu_in_browser(app, page, two_projects):
 def test_rescreen_button_in_browser(app, page, two_projects):
     ids = two_projects
     page.on("dialog", lambda d: d.accept())  # hx-confirm
-    with patch("app.crawl._screen_paper_quick", return_value=(False, "not-relevant", "m", 1, 1)):
+    with patch("app.crawl._screen_paper_quick", return_value=(False, "not-relevant", "m", 1, 1, "")):
         page.locator(".pd-actions button[aria-label=Settings]").click()  # Re-screen is under the research interest
         page.get_by_role("button", name="Re-screen").click()
         page.locator("#rescreen-status", has_text="Re-screen done").wait_for(timeout=10_000)

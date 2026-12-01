@@ -78,7 +78,7 @@ def test_rescreen_counts_the_calls_made_in_its_worker_threads(app, proj):
 
         def quick(*a, **kw):
             llm._count({"total_tokens": 7})
-            return False, "not-relevant", "m", 1, 7
+            return False, "not-relevant", "m", 1, 7, ""
 
         with patch("app.crawl._screen_paper_quick", side_effect=quick):
             state = crawl.run_rescreen(proj)

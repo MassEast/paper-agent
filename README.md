@@ -76,7 +76,7 @@ flowchart TD
 
 The dashed edges are a feedback loop: papers you've already curated into Collection seed Semantic Scholar's recommendations, and they are also checked for new papers that cite them (up to 50 per crawl, the ones checked longest ago first, so a larger collection is covered in turn over a few nights). The recommendations are asked for in groups of 10 seed papers (up to 100, best-tagged first): Semantic Scholar returns at most 500 per request, ranked by similarity over the last few months rather than by date, so a single request has only a few papers from the last days among them; each smaller group gets its own 500, and together they reach many more recent papers. A Collection paper that is not on arXiv seeds both by its DOI (or, without one, a Semantic Scholar title match), and both sources keep bioRxiv preprints and journal papers, not only arXiv ones: with biology or chemistry papers in the Collection most of what they find is published in journals. A journal paper is judged on its abstract unless its PDF is openly available from a site on the open-access list. A citing paper isn't necessarily relevant (widely cited papers are cited by work from every corner of the field), so these candidates go through the same screening as the rest. Collection papers also quietly inform two LLM steps not drawn above — keyword extraction and relevance screening both get calibration excerpts from your Collection too — so **the tool gets better targeted the more you curate**.
 
-Each paper card shows a neutral AI summary (shared by every project the paper is in) and, per project, a short **"Why it's relevant"** line that the deep relevance check writes against that project's research interest. A paper that fits a different project can be **copied or moved** into that project's Collection from its card. After you change the research interest, **Re-screen** in New Papers re-checks the papers still waiting there and moves the ones that no longer fit to Trash, where you can restore them.
+Each paper card shows a neutral AI summary (shared by every project the paper is in) and, per project, a short **"Why it's relevant"** line that the deep relevance check writes against that project's research interest. A paper that fits a different project can be **copied or moved** into that project's Collection from its card. After you change the research interest, **Re-screen** in New Papers re-checks the papers still waiting there and moves the ones that no longer fit to Trash, where you can restore them. Papers someone added by hand, put back (restored or moved back to New Papers), voted on, wrote notes on or asked the chat about are never moved.
 
 Next to "AI Summary" each card says what the summary was made from: the paper's full text, or **"⚠ from abstract only"** when no full text could be fetched (hover for why). Regenerate tries the full text again.
 
@@ -115,17 +115,17 @@ Return JSON only: {"relevant": true} or {"relevant": false}
 
 | Diagram step                                                   | Prompt                                                                                                 |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Research interest from Collection / refine existing text      | [`RESEARCH_INTEREST_FROM_COLLECTION`](app/prompts.py#L108-L123) / [`RESEARCH_INTEREST_IMPROVE`](app/prompts.py#L196-L213) |
+| Research interest from Collection / refine existing text      | [`RESEARCH_INTEREST_FROM_COLLECTION`](app/prompts.py#L116-L131) / [`RESEARCH_INTEREST_IMPROVE`](app/prompts.py#L204-L221) |
 | Extract keywords                                               | [`KEYWORD_EXTRACTION`](app/prompts.py#L6-L18)                                                          |
-| Quick relevance check                                          | [`RELEVANCE_QUICK`](app/prompts.py#L20-L32)                                                            |
-| Deep relevance check + why it's relevant                       | [`RELEVANCE_DEEP`](app/prompts.py#L34-L54)                                                             |
-| Summary + main contributions                                   | [`SUMMARY_WITH_FULL_CONTENT`](app/prompts.py#L59-L75) / [`MAIN_CONTRIBUTIONS`](app/prompts.py#L95-L106) |
-| Why it's relevant, for copied/moved papers + the one-off refill | [`RELEVANCE_REASON`](app/prompts.py#L77-L93)                                                        |
-| Institutions (LLM fallback, batched after all papers screened) | [`INSTITUTION_EXTRACTION`](app/prompts.py#L185-L194)                                                   |
-| Code, project page, corresponding authors, venue              | [`PAPER_RESOURCES`](app/prompts.py#L139-L183)                                                              |
-| Pick featured paper                                            | [`FEATURED_PAPER_SELECTION`](app/prompts.py#L125-L137)                                                 |
-| Ask about a paper (chat on a card)                             | [`PAPER_CHAT_SYSTEM`](app/prompts.py#L217-L235)                                                        |
-| What changed in a new arXiv version (Update summary)           | [`VERSION_CHANGES`](app/prompts.py#L255-L270)                                                    |
+| Quick relevance check                                          | [`RELEVANCE_QUICK`](app/prompts.py#L20-L36)                                                            |
+| Deep relevance check + why it's relevant                       | [`RELEVANCE_DEEP`](app/prompts.py#L38-L62)                                                             |
+| Summary + main contributions                                   | [`SUMMARY_WITH_FULL_CONTENT`](app/prompts.py#L67-L83) / [`MAIN_CONTRIBUTIONS`](app/prompts.py#L103-L114) |
+| Why it's relevant, for copied/moved papers + the one-off refill | [`RELEVANCE_REASON`](app/prompts.py#L85-L101)                                                        |
+| Institutions (LLM fallback, batched after all papers screened) | [`INSTITUTION_EXTRACTION`](app/prompts.py#L193-L202)                                                   |
+| Code, project page, corresponding authors, venue              | [`PAPER_RESOURCES`](app/prompts.py#L147-L191)                                                              |
+| Pick featured paper                                            | [`FEATURED_PAPER_SELECTION`](app/prompts.py#L133-L145)                                                 |
+| Ask about a paper (chat on a card)                             | [`PAPER_CHAT_SYSTEM`](app/prompts.py#L225-L243)                                                        |
+| What changed in a new arXiv version (Update summary)           | [`VERSION_CHANGES`](app/prompts.py#L263-L278)                                                    |
 
 ## Quick start
 

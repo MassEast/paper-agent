@@ -2653,15 +2653,16 @@ def _screen_paper_quick(
     abstract: str,
     research_interest: str,
     collection_papers: list[dict],
-) -> tuple[bool, str, str, int, int]:
+) -> tuple[bool, str, str, int, int, str]:
     """Phase 1 of paper relevance screening: title + abstract only, no full-text fetch —
     this is what keeps screening cheap (and avoids an ar5iv fetch per candidate) across
     hundreds of candidates per crawl. Callers on the hot crawl path should only fetch
     paper_content and call _screen_paper_deep if this returns relevant.
 
-    Returns (is_relevant, reason, model_used, elapsed_ms, tokens_used). reason is one of
+    Returns (is_relevant, reason, model_used, elapsed_ms, tokens_used, why_not). reason is one of
     "not-relevant", "relevant", "parse-failed" — a parse failure is treated as not-relevant
-    (paper is skipped) rather than raising.
+    (paper is skipped) rather than raising. why_not: the LLM's one sentence on why a rejected paper is
+    outside the research interest ("" when relevant or not given).
     """
     ref_text = _relevance_ref_text(collection_papers)
 
@@ -2679,10 +2680,11 @@ def _screen_paper_quick(
 
     if not isinstance(result, dict) or "relevant" not in result:
         print(f"[relevance] Quick check parse failed for '{title[:80]}' — skipping paper. result={result!r}")
-        return False, "parse-failed", model, elapsed, tokens_used
+        return False, "parse-failed", model, elapsed, tokens_used, ""
 
     relevant = bool(result.get("relevant"))
-    return relevant, ("relevant" if relevant else "not-relevant"), model, elapsed, tokens_used
+    why_not = "" if relevant else str(result.get("reason") or "").strip()
+    return relevant, ("relevant" if relevant else "not-relevant"), model, elapsed, tokens_used, why_not
 
 
 def _screen_paper_deep(
@@ -2691,15 +2693,15 @@ def _screen_paper_deep(
     paper_content: str,
     research_interest: str,
     collection_papers: list[dict],
-) -> tuple[bool, str, str, int, int]:
+) -> tuple[bool, str, str, int, int, str]:
     """Phase 2 of paper relevance screening: re-evaluates with up to 150k chars of full
     paper text. Only meaningful to call for a candidate that already passed the quick
     check — see _screen_paper_quick.
 
     Returns (is_relevant, reason, model_used, elapsed_ms, tokens_used, why). reason is one of
-    "not-relevant", "relevant", "deep-parse-failed"; why is the LLM's one sentence on why the
-    paper matters for this research interest ("" if not relevant or not given), stored per
-    project as ProjectPaper.relevance_reason.
+    "not-relevant", "relevant", "deep-parse-failed". why: the LLM's one sentence on why the paper
+    matters for this research interest (stored per project as ProjectPaper.relevance_reason), or for a
+    rejected paper on why it is outside it (ProjectPaper.reject_reason / ScreenedPaper.reason); "" if not given.
     """
     ref_text = _relevance_ref_text(collection_papers)
 
@@ -2721,7 +2723,7 @@ def _screen_paper_deep(
         return False, "deep-parse-failed", model, elapsed, tokens_used, ""
 
     relevant = bool(result.get("relevant"))
-    why = str(result.get("reason") or "").strip() if relevant else ""
+    why = str(result.get("reason") or "").strip()
     return relevant, ("relevant" if relevant else "not-relevant"), model, elapsed, tokens_used, why
 
 
@@ -3192,14 +3194,14 @@ def run_crawl(
                 _crawl_current_papers[_crawl_log_id] = pd.get("title", "")
                 _crawl_in_flight[_crawl_log_id] = _crawl_in_flight.get(_crawl_log_id, 0) + 1
                 try:
-                    quick_relevant, _reason, _, _, rel_tokens = _screen_paper_quick(
+                    quick_relevant, _reason, _, _, rel_tokens, why_not = _screen_paper_quick(
                         title=pd["title"],
                         abstract=pd["abstract"],
                         research_interest=_research_interest,
                         collection_papers=_ref_dicts,
                     )
                     if not quick_relevant:
-                        return {"relevant": False, "tokens": rel_tokens, "paper_data": pd}
+                        return {"relevant": False, "tokens": rel_tokens, "paper_data": pd, "why_not": why_not}
 
                     if cancel_event.is_set():
                         return None
@@ -3218,7 +3220,7 @@ def run_crawl(
                     )
                     rel_tokens += deep_tokens
                     if not deep_relevant:
-                        return {"relevant": False, "tokens": rel_tokens, "paper_data": pd}
+                        return {"relevant": False, "tokens": rel_tokens, "paper_data": pd, "why_not": why}
 
                     if cancel_event.is_set():
                         return None
@@ -3317,6 +3319,7 @@ def run_crawl(
                         arxiv_id=_base_id,
                         screening_hash=context_hash,
                         is_relevant=result["relevant"],
+                        reason=result.get("why_not") or None,
                     ))
 
                     if not result["relevant"]:
@@ -3583,9 +3586,10 @@ def start_rescreen_async(project_id: int, app=None) -> bool:
 
 
 def _worked_on(pp) -> bool:
-    """Someone wrote notes on the paper, voted on it or asked the paper chat about it. Re-screen is for the whole
-    project, whoever starts it, so it leaves such papers in New Papers instead of trashing someone's work."""
-    if (pp.notes or "").strip() or any(st.vote for st in pp.member_states):
+    """Someone added the paper by hand, put it back into New Papers (Restore, Move to New Papers), wrote notes on
+    it, voted on it or asked the paper chat about it. Re-screen is for the whole project, whoever starts it, so it
+    leaves such papers in New Papers instead of trashing someone's work or decision."""
+    if pp.origin == "manual" or pp.put_back_at or (pp.notes or "").strip() or any(st.vote for st in pp.member_states):
         return True
     return db.session.query(ChatMessage.id).filter_by(project_paper_id=pp.id).first() is not None
 
@@ -3639,16 +3643,16 @@ def run_rescreen(project_id: int) -> dict:
     started = time.time()
 
     def _screen(item):
-        relevant, reason, _, _, _ = _screen_paper_quick(
+        relevant, reason, _, _, _, why_not = _screen_paper_quick(
             item["title"], item["abstract"], research_interest, ref_dicts
         )
         if not relevant:
-            return item, reason, "", None
+            return item, reason, why_not, None
         content = get_paper_content(item["arxiv_id"], item["pdf_url"])
         _, reason, _, _, _, why = _screen_paper_deep(
             item["title"], item["abstract"], content or item["abstract"], research_interest, ref_dicts
         )
-        return item, reason, why, "full_text" if content else "abstract"
+        return item, reason, why, "full_text" if content else "abstract"  # why: why it fits, or why not
 
     with ThreadPoolExecutor(max_workers=10) as executor:
         futures = [executor.submit(contextvars.copy_context().run, _screen, item) for item in todo]  # keeps the usage meter
@@ -3665,12 +3669,13 @@ def run_rescreen(project_id: int) -> dict:
                     pp.trashed_at = datetime.utcnow()
                     pp.moved_by_id = None  # an automatic move, nobody's: not shown in anyone's New Papers
                     pp.trashed_reason = "Re-screen: not relevant" + (" (from the abstract)" if source == "abstract" else "")
+                    pp.reject_reason = why or None
                     if source:
                         pp.screen_source = source
                     state["trashed"] += 1
                     verdict = "trashed"
                 elif untouched:
-                    if why:
+                    if why and reason == "relevant":
                         pp.relevance_reason = why
                     if source and reason in ("relevant", "not-relevant"):
                         pp.screen_source = source
@@ -3682,6 +3687,7 @@ def run_rescreen(project_id: int) -> dict:
                     db.session.add(ScreenedPaper(
                         project_id=project_id, arxiv_id=base_arxiv_id(item["arxiv_id"]),
                         screening_hash=context_hash, is_relevant=(reason == "relevant"),
+                        reason=(why or None) if reason == "not-relevant" else None,
                     ))
                 db.session.commit()
                 state["checked"] += 1
@@ -3743,12 +3749,13 @@ def refresh_from_full_text(project_id: int, limit: int = FULL_TEXT_REFRESH_PER_N
     "abstract", or "unknown" for papers marked from before this was recorded), newest first, at most
     `limit` per night. With the full text, a clear "not relevant" moves the paper to Trash with a
     reason; a relevant one gets a fresh relevance_reason, and its summary is rewritten if that was not
-    made from the full text either. Collection and Trash are never touched. A paper whose full text
+    made from the full text either. Collection, Trash and papers someone added by hand or put back are never touched. A paper whose full text
     still can't be fetched (or whose check can't be parsed) is retried on later nights, at most
     MAX_FULL_TEXT_ATTEMPTS times."""
     research_interest, ref_dicts, context_hash, links = _screening_context(project_id)
     todo = sorted(
-        [pp for pp in links if pp.manual_tag is None and not pp.trashed_at and pp.paper
+        [pp for pp in links if pp.manual_tag is None and not pp.trashed_at and pp.paper and pp.origin != "manual"
+         and not pp.put_back_at
          and (pp.paper.is_arxiv or pp.paper.source == "biorxiv") and pp.screen_source in ("abstract", "unknown")
          and (pp.paper.full_text_attempts or 0) < MAX_FULL_TEXT_ATTEMPTS],
         key=lambda pp: pp.added_at or datetime.min, reverse=True,
@@ -3792,6 +3799,7 @@ def refresh_from_full_text(project_id: int, limit: int = FULL_TEXT_REFRESH_PER_N
                 pp.trashed_at = datetime.utcnow()
                 pp.moved_by_id = None  # an automatic move, nobody's: not shown in anyone's New Papers
                 pp.trashed_reason = "Not relevant after reading the full text"
+                pp.reject_reason = why or None
                 pp.screen_source = "full_text"
                 stats["trashed"] += 1
                 verdict = "trashed"
@@ -3809,6 +3817,7 @@ def refresh_from_full_text(project_id: int, limit: int = FULL_TEXT_REFRESH_PER_N
                 db.session.add(ScreenedPaper(
                     project_id=project_id, arxiv_id=base_arxiv_id(item["arxiv_id"]),
                     screening_hash=context_hash, is_relevant=(reason == "relevant"),
+                    reason=(why or None) if reason == "not-relevant" else None,
                 ))
             db.session.commit()
             done += 1

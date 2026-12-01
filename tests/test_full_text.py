@@ -159,6 +159,7 @@ def test_new_papers_screened_from_the_abstract_are_reread(app, proj):
 
         r = db.session.get(ProjectPaper, reject)
         assert r.trashed_at and r.trashed_reason == "Not relevant after reading the full text"
+        assert r.relevance_reason == "old why" and r.reject_reason == "new why"  # both kept for the Trash card
         k = db.session.get(ProjectPaper, keep)
         assert not k.trashed_at and k.screen_source == "full_text" and k.relevance_reason == "new why"
         assert k.paper.summary.summary_text == "new" and k.paper.summary.content_source == "full_text"
@@ -174,6 +175,9 @@ def test_collection_full_text_and_unrecorded_papers_are_left_alone(app, proj):
         _link(proj, "2610.10011", "abstract", manual_tag="related")
         _link(proj, "2610.10012", "full_text")
         _link(proj, "2610.10013", None)  # screened before this was recorded, not marked
+        hand = _link(proj, "2610.10014", "abstract")
+        db.session.get(ProjectPaper, hand).origin = "manual"  # added by hand: someone wants it in New Papers
+        db.session.commit()
         stats, deep_calls = _refresh(proj, {})
         assert stats["total"] == 0 and deep_calls == []
 

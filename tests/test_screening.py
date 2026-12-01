@@ -20,14 +20,14 @@ class TestQuickCheck:
     def test_relevant(self, app):
         from app.crawl import _screen_paper_quick
         with patch("app.crawl._llm_json", return_value=make_llm_json_response(FAKE_RELEVANCE_YES, tokens=77)):
-            relevant, reason, model, elapsed, tokens = _screen_paper_quick(TITLE, ABSTRACT, RESEARCH, [])
-        assert (relevant, reason, tokens) == (True, "relevant", 77)
+            relevant, reason, model, elapsed, tokens, why_not = _screen_paper_quick(TITLE, ABSTRACT, RESEARCH, [])
+        assert (relevant, reason, tokens, why_not) == (True, "relevant", 77, "")
 
     def test_not_relevant(self, app):
         from app.crawl import _screen_paper_quick
         with patch("app.crawl._llm_json", return_value=make_llm_json_response(FAKE_RELEVANCE_NO)):
-            relevant, reason, *_ = _screen_paper_quick("Quantum Chemistry", "Bond energies.", RESEARCH, [])
-        assert (relevant, reason) == (False, "not-relevant")
+            relevant, reason, *_, why_not = _screen_paper_quick("Quantum Chemistry", "Bond energies.", RESEARCH, [])
+        assert (relevant, reason, why_not) == (False, "not-relevant", FAKE_RELEVANCE_NO["reason"])
 
     def test_unparseable_answer_skips_paper(self, app):
         from app.crawl import _screen_paper_quick
@@ -51,11 +51,11 @@ class TestDeepCheck:
         assert (relevant, reason, why) == (True, "relevant", FAKE_RELEVANCE_YES["reason"])
         assert CONTENT in llm.call_args[0][0][0]["content"]
 
-    def test_not_relevant_has_no_why(self, app):
+    def test_not_relevant_says_why_not(self, app):
         from app.crawl import _screen_paper_deep
         with patch("app.crawl._llm_json", return_value=make_llm_json_response(FAKE_RELEVANCE_NO)):
             relevant, reason, _, _, _, why = _screen_paper_deep(TITLE, ABSTRACT, CONTENT, RESEARCH, [])
-        assert (relevant, reason, why) == (False, "not-relevant", "")
+        assert (relevant, reason, why) == (False, "not-relevant", FAKE_RELEVANCE_NO["reason"])
 
     def test_unparseable_answer_is_not_relevant(self, app):
         from app.crawl import _screen_paper_deep

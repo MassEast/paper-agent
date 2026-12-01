@@ -149,10 +149,21 @@
     {% if _me %}{% include "partials/_card_people.html" %}{% endif %}
     {% include "partials/_card_version.html" %}
 
+    {% macro reject_reason_block() %}
+    {% if pp.reject_reason and not _step %}
+    <div class="mb-3 border-l-2 reject-reason" style="border-color: var(--border-strong); padding-left: 12px;">
+        <p style="font-size: 0.7rem; color: var(--ink-4); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;">
+            {%- if pp.trashed_at %}Why it was moved to Trash{% else %}Why the relevance check rejected it earlier{% endif %}</p>
+        <p class="text-sm" style="color: var(--ink-3); line-height: 1.5;">{{ pp.reject_reason }}</p>
+    </div>
+    {% endif %}
+    {% endmacro %}
+    {# In Trash the reject reason comes first; elsewhere (a paper someone added or put back) the current "why" does #}
+    {% if pp.trashed_at %}{{ reject_reason_block() }}{% endif %}
     {# While Regenerate (or an add) runs, the old texts are hidden; they stay in the DB until the new ones are written #}
     {% if pp.relevance_reason and not _step %}
     <div class="mb-3 border-l-2 relevance-reason" style="border-color: var(--warning); padding-left: 12px;">
-        <p style="font-size: 0.7rem; color: var(--ink-4); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;">Why it's relevant for this project
+        <p style="font-size: 0.7rem; color: var(--ink-4); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px;">{% if pp.trashed_at and pp.reject_reason %}Why it seemed relevant earlier{% else %}Why it's relevant for this project{% endif %}
             {%- if pp.screen_source == "abstract" %}
             <span class="summary-src summary-src-warn" data-tip="No full text could be fetched when this paper was screened, so the relevance check read only the abstract. While the paper is in New Papers, the nightly crawl tries the full text again and moves it to Trash if it turns out not to be relevant.">⚠ from abstract only</span>
             {%- elif pp.screen_source == "full_text" %}
@@ -161,6 +172,8 @@
         <p class="text-sm" style="color: var(--ink-2); line-height: 1.5;">{{ pp.relevance_reason }}</p>
     </div>
     {% endif %}
+    {% if not pp.trashed_at %}{{ reject_reason_block() }}{% endif %}
+
 
     {% if pp.paper.summary and not _step %}
     <div class="mb-3 border-l-2" style="border-color: var(--accent); padding-left: 12px;">

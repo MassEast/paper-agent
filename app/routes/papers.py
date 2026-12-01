@@ -132,6 +132,7 @@ def tag_paper(arxiv_id):
         elif tag == "":
             pp.manual_tag = None
             pp.collected_at = None
+            pp.put_back_at = datetime.utcnow()
             tags = []
         else:
             return
@@ -389,6 +390,7 @@ def restore_paper(arxiv_id):
         pp.trashed_reason = None
         pp.manual_tag = None
         pp.collected_at = None
+        pp.put_back_at = datetime.utcnow()
 
     return _act(pp, change)
 

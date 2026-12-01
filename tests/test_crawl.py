@@ -55,7 +55,7 @@ class MockPatches:
         s.enter_context(patch("app.crawl.get_paper_figure", return_value=(None, None)))
         s.enter_context(patch(
             "app.crawl._screen_paper_quick",
-            return_value=(self._relevant, "reason", "test-model", 100, 60),
+            return_value=(self._relevant, "reason", "test-model", 100, 60, "" if self._relevant else "Off topic here."),
         ))
         s.enter_context(patch(
             "app.crawl._screen_paper_deep",
@@ -135,6 +135,11 @@ class TestRunCrawl:
         log = CrawlLog.query.filter_by(project_id=project.id).order_by(CrawlLog.id.desc()).first()
         assert log.status == "success"
         assert log.papers_added == 0
+        # Each reject keeps the screen's reason, so a paper that never made it in can be looked up later
+        from app.models import ScreenedPaper
+        reasons = {sp.reason for sp in ScreenedPaper.query.filter_by(project_id=project.id, is_relevant=False)
+                   if sp.arxiv_id.startswith("2501.B")}
+        assert reasons == {"Off topic here."}
 
     def test_paper_limit_caps_processing(self, app, project):
         from app.models import CrawlLog
@@ -240,7 +245,7 @@ class TestRunCrawl:
                     log.status = "cancelled"
                     db.session.commit()
                     cancelled[0] = True
-            return (True, "relevant", "test-model", 100, 60)
+            return (True, "relevant", "test-model", 100, 60, "")
 
         with MockPatches(papers):
             with patch("app.crawl._screen_paper_quick", side_effect=cancelling_relevance):

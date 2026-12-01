@@ -29,6 +29,10 @@ Candidate paper:
 Title: {title}
 Abstract: {abstract}
 
+A paper is relevant if it fits any topic the research interest names as relevant or of interest, not only \
+its main line of work. A paper that fits none of these topics is not relevant, and neither is one about a \
+topic named as not of interest.
+
 Return JSON only: {{"relevant": true}} or {{"relevant": false}}"""
 
 RELEVANCE_DEEP = """\
@@ -50,6 +54,10 @@ Full content (key sections - intro, methods, conclusion):
 If it is relevant, also say why: one sentence of at most 30 words, addressed to the researcher \
 ("you"), naming the concrete problem, method, or finding of the paper that connects to their \
 research interest. No praise, no restating the title.
+
+A paper is relevant if it fits any topic the research interest names as relevant or of interest, not only \
+its main line of work. A paper that fits none of these topics is not relevant, and neither is one about a \
+topic named as not of interest.
 
 Return JSON only: {{"relevant": true, "reason": "<why>"}} or {{"relevant": false}}"""
 

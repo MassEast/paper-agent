@@ -145,3 +145,35 @@ def test_adding_by_url_goes_to_collection_or_on_request_to_new_papers(c, app, tw
         c.post("/projects/origin-a/collection-add", data={"url": "https://arxiv.org/abs/2612.00011", "to_new": "1"})
     assert _placement(app, two["a"])["2612.00011"] == (None, [], False, True)
     assert 'name="to_new"' in c.get("/projects/origin-a").data.decode()
+
+
+def test_a_paper_added_by_hand_that_a_crawl_rejected_says_why(c, app, two):
+    """Someone finds a paper the crawl had screened out and adds it to New Papers: the card says why the crawl
+    rejected it, and Re-screen / the nightly re-read leave it alone (put_back_at)."""
+    from app.models import ScreenedPaper
+    with app.app_context():
+        db.session.add(ScreenedPaper(project_id=two["a"], arxiv_id="2612.00021", screening_hash="h",
+                                     is_relevant=False, reason="About protein folding, not attention."))
+        db.session.commit()
+    try:
+        with patch("app.routes.projects.start_collection_add_async"):
+            c.post("/projects/origin-a/collection-add", data={"url": "https://arxiv.org/abs/2612.00021v2", "to_new": "1"})
+        with app.app_context():
+            pp = ProjectPaper.query.filter_by(project_id=two["a"]).join(Paper).filter(Paper.arxiv_id == "2612.00021").one()
+            assert pp.reject_reason == "About protein folding, not attention." and pp.put_back_at is not None
+            pp.paper.abstract = "A."
+            db.session.commit()
+        html = c.get("/projects/origin-a").data.decode()
+        assert "Why the relevance check rejected it earlier" in html and "About protein folding, not attention." in html
+        # In Trash it says why it was moved there, first, and keeps the earlier "why relevant" below it
+        with app.app_context():
+            pp = ProjectPaper.query.filter_by(project_id=two["a"]).one()
+            pp.trashed_at, pp.relevance_reason = datetime.utcnow(), "Uses attention like your work."
+            db.session.commit()
+        html = c.get("/projects/origin-a").data.decode()
+        trash = html.index("Why it was moved to Trash")
+        assert trash < html.index("Why it seemed relevant earlier") < html.index("Uses attention like your work.", trash)
+    finally:
+        with app.app_context():
+            ScreenedPaper.query.filter_by(project_id=two["a"]).delete()
+            db.session.commit()

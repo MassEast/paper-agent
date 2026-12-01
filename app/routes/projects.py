@@ -232,11 +232,19 @@ def add_to_collection(slug):
     url = request.form.get("url", "").strip()
     to_new = request.form.get("to_new") == "1"
 
-    def _place(pp):
+    def _place(pp, ref):
+        """ref: the paper's arxiv_id (or web: id)."""
+        pp.trashed_reason = None
         if to_new:
             pp.manual_tag, pp.paper_tags, pp.collected_at = None, "[]", None
+            pp.put_back_at = datetime.utcnow()  # added by hand: Re-screen and the nightly re-read leave it alone
         else:
             pp.manual_tag, pp.paper_tags, pp.collected_at = "related", '["important"]', datetime.utcnow()
+        # A crawl may have screened this paper before and rejected it: keep its reason for the card
+        last = (ScreenedPaper.query.filter_by(project_id=project.id, arxiv_id=base_arxiv_id(ref))
+                .order_by(ScreenedPaper.screened_at.desc()).first())
+        if last is not None and not last.is_relevant and last.reason:
+            pp.reject_reason = last.reason
     if not url:
         return redirect(url_for("projects.detail", slug=slug))
 
@@ -254,7 +262,7 @@ def add_to_collection(slug):
                 if pp.trashed_at:
                     # Restore from trash — treat like a fresh add
                     pp.trashed_at = None
-                    _place(pp)
+                    _place(pp, arxiv_id)
                     db.session.commit()
                     if not existing_paper.abstract:
                         start_collection_add_async(project.id, arxiv_id, existing_paper.id, _app)
@@ -263,7 +271,7 @@ def add_to_collection(slug):
                 return redirect(url_for("projects.detail", slug=slug, add_info="already_exists"))
             # Paper exists in DB but not linked to this project
             pp = ProjectPaper(project_id=project.id, paper_id=existing_paper.id, origin="manual")
-            _place(pp)
+            _place(pp, arxiv_id)
             db.session.add(pp)
             db.session.commit()
             if not existing_paper.abstract:
@@ -274,7 +282,7 @@ def add_to_collection(slug):
         db.session.add(paper)
         db.session.flush()
         pp = ProjectPaper(project_id=project.id, paper_id=paper.id, origin="manual")
-        _place(pp)
+        _place(pp, arxiv_id)
         db.session.add(pp)
         db.session.commit()
         start_collection_add_async(project.id, arxiv_id, paper.id, _app)
@@ -288,12 +296,12 @@ def add_to_collection(slug):
             if pp:
                 if pp.trashed_at:
                     pp.trashed_at = None
-                    _place(pp)
+                    _place(pp, synthetic_id)
                     db.session.commit()
                     return redirect(url_for("projects.detail", slug=slug))
                 return redirect(url_for("projects.detail", slug=slug, add_info="already_exists"))
             pp = ProjectPaper(project_id=project.id, paper_id=existing_paper.id, origin="manual")
-            _place(pp)
+            _place(pp, synthetic_id)
             db.session.add(pp)
             db.session.commit()
             return redirect(url_for("projects.detail", slug=slug))
@@ -302,7 +310,7 @@ def add_to_collection(slug):
         db.session.add(paper)
         db.session.flush()
         pp = ProjectPaper(project_id=project.id, paper_id=paper.id, origin="manual")
-        _place(pp)
+        _place(pp, synthetic_id)
         db.session.add(pp)
         db.session.commit()
         start_web_paper_add_async(project.id, url, paper.id, _app)

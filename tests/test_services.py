@@ -18,7 +18,7 @@ class TestLLMService:
     def test_llm_responds(self):
         """test-model should return a valid JSON screening decision."""
         from app.crawl import _screen_paper_quick
-        relevant, reason, model, elapsed, tokens = _screen_paper_quick(
+        relevant, reason, model, elapsed, tokens, _why_not = _screen_paper_quick(
             title="Attention Is All You Need",
             abstract="We propose a model architecture based solely on attention mechanisms.",
             research_interest="transformer attention mechanisms",
