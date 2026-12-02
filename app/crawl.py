@@ -22,7 +22,7 @@ from app.models import ChatMessage, Project, Paper, PaperSummary, ProjectPaper, 
     estimated_cost_eur
 from app.llm import _llm, _llm_json, LLMUnavailableError, MODELS as LLM_MODELS
 import app.prompts as prompts
-from app import arxiv_meta, resources
+from app import arxiv_meta, arxiv_oai, resources
 from app.usage import counted, counts, current_tokens
 from app.biorxiv import search_biorxiv, biorxiv_paper_id, fetch_versions as biorxiv_versions, PDF_URL as BIORXIV_PDF_URL
 from app.utils import _ArxivLockCtx, arxiv_queue_depth, _http_client, _is_safe_external_url, USER_AGENT, base_arxiv_id, \
@@ -227,6 +227,17 @@ def _add_relevance_reason(project_id: int, paper, by: str, text: Optional[str] =
         _log.warning("[%s-add] why-relevant line failed for paper %s: %s", by, paper.id, e)
 
 
+def _arxiv_by_id(arxiv_id: str) -> Optional[arxiv.Result]:
+    """A paper's arXiv record: from the local copy (app/arxiv_oai.py), else from the arXiv API. Raises if the API
+    is asked and fails. Takes the arXiv rate limit itself, so call it without holding _ArxivLockCtx."""
+    found = arxiv_oai.lookup(arxiv_id)
+    if found:
+        return found
+    with _ArxivLockCtx():
+        results = list(arxiv.Client(delay_seconds=3.1).results(arxiv.Search(id_list=[arxiv_id])))
+    return results[0] if results else None
+
+
 def start_collection_add_async(project_id: int, arxiv_id: str, paper_id: int, app) -> None:
     """Background thread: fully enrich a paper that was just added directly to Collection.
 
@@ -241,33 +252,28 @@ def start_collection_add_async(project_id: int, arxiv_id: str, paper_id: int, ap
 
     def _steps():
         with app.app_context(), counted(project_id, "add"):
-            # --- Step 1: Fetch arXiv metadata (needs the global lock) ---
+            # --- Step 1: arXiv metadata (local copy, else the API) ---
             _set_step(paper_id, "arxiv", "Fetching title, authors and abstract from arXiv")
-            with _ArxivLockCtx():
-                try:
-                    results = list(arxiv.Client(delay_seconds=3.1).results(
-                        arxiv.Search(id_list=[arxiv_id])
-                    ))
-                    if results:
-                        r = results[0]
-                        paper = Paper.query.get(paper_id)
-                        if paper:
-                            paper.title = r.title
-                            paper.abstract = r.summary
-                            paper.authors = json.dumps([str(a) for a in r.authors])
-                            paper.pdf_url = r.pdf_url
-                            pub_date = r.published.date()
-                            paper.published_date = pub_date
-                            paper.year = pub_date.year
-                            paper.categories = json.dumps(r.categories)
-                            paper.source = "manual"
-                            paper.doi = paper.doi or r.doi or None  # the journal version's, when the authors gave one
-                            arxiv_meta.apply(paper, arxiv_meta.from_result(r))
-                            db.session.commit()
-                            _log.info("[collection-add] arXiv metadata fetched for %s: %s", arxiv_id, r.title)
-                except Exception as e:
-                    _log.warning("[collection-add] arXiv fetch failed for %s: %s", arxiv_id, e)
-                # _ArxivLockCtx enforces the inter-request gap on release — no manual sleep needed.
+            try:
+                r = _arxiv_by_id(arxiv_id)
+                if r:
+                    paper = Paper.query.get(paper_id)
+                    if paper:
+                        paper.title = r.title
+                        paper.abstract = r.summary
+                        paper.authors = json.dumps([str(a) for a in r.authors])
+                        paper.pdf_url = r.pdf_url
+                        pub_date = r.published.date()
+                        paper.published_date = pub_date
+                        paper.year = pub_date.year
+                        paper.categories = json.dumps(r.categories)
+                        paper.source = "manual"
+                        paper.doi = paper.doi or r.doi or None  # the journal version's, when the authors gave one
+                        arxiv_meta.apply(paper, arxiv_meta.from_result(r))
+                        db.session.commit()
+                        _log.info("[collection-add] arXiv metadata fetched for %s: %s", arxiv_id, r.title)
+            except Exception as e:
+                _log.warning("[collection-add] arXiv fetch failed for %s: %s", arxiv_id, e)
 
             paper = Paper.query.get(paper_id)
             if not paper:
@@ -427,15 +433,13 @@ def start_web_paper_add_async(project_id: int, url: str, paper_id: int, app) -> 
             match_source = None
             for candidate_id in arxiv_links[:3]:  # check at most 3 links
                 try:
-                    with _ArxivLockCtx():
-                        results = list(arxiv.Client(delay_seconds=3.1).results(
-                            arxiv.Search(id_list=[candidate_id])
-                        ))
-                        if results and page_title and _titles_match(page_title, results[0].title):
-                            matched_arxiv_id = candidate_id
-                            match_source = "in-page link"
-                            _log.info("[web-add] arXiv match found for %s → %s (%s)",
-                                      url, candidate_id, results[0].title)
+                    found = _arxiv_by_id(candidate_id)
+                    results = [found] if found else []
+                    if results and page_title and _titles_match(page_title, results[0].title):
+                        matched_arxiv_id = candidate_id
+                        match_source = "in-page link"
+                        _log.info("[web-add] arXiv match found for %s → %s (%s)",
+                                  url, candidate_id, results[0].title)
                 except Exception as e:
                     _log.warning("[web-add] arXiv lookup failed for %s: %s", candidate_id, e)
                 if matched_arxiv_id:
@@ -475,14 +479,16 @@ def start_web_paper_add_async(project_id: int, url: str, paper_id: int, app) -> 
             # accepts a near-exact title match, same threshold as everything else here.
             if not matched_arxiv_id and page_title and page_title != url:
                 try:
-                    with _ArxivLockCtx():
-                        results = list(arxiv.Client(delay_seconds=3.1).results(
-                            arxiv.Search(
-                                query=f'ti:"{page_title}"',
-                                max_results=3,
-                                sort_by=arxiv.SortCriterion.Relevance,
-                            )
-                        ))
+                    results = arxiv_oai.search_title(page_title)  # the local copy first, then the API
+                    if not any(_titles_match(page_title, c.title) for c in results):
+                        with _ArxivLockCtx():
+                            results = list(arxiv.Client(delay_seconds=3.1).results(
+                                arxiv.Search(
+                                    query=f'ti:"{page_title}"',
+                                    max_results=3,
+                                    sort_by=arxiv.SortCriterion.Relevance,
+                                )
+                            ))
                     for candidate in results:
                         if _titles_match(page_title, candidate.title):
                             matched_arxiv_id = base_arxiv_id(candidate.entry_id.split("/")[-1])
@@ -676,6 +682,10 @@ def extract_paper_info_from_url(url: str) -> dict:
 
     if detected_arxiv_id:
         result["arxiv_id"] = detected_arxiv_id
+        local = arxiv_oai.get(detected_arxiv_id)
+        if local:
+            result.update(title=local["title"], abstract=local["abstract"], authors=local["authors"])
+            return result
         with _ArxivLockCtx():
             try:
                 arxiv_id = result["arxiv_id"]
@@ -1979,6 +1989,38 @@ def _collect_arxiv(
     return papers
 
 
+# Shadow period for the local arXiv copy (app/arxiv_oai.py, from 2026-12-02): while on, a crawl also asks the arXiv
+# API, logs what each found ("[arxiv-shadow]" lines in crawl.log/app.log) and keeps both, so nothing is lost while
+# we compare the matching. A search the API doesn't answer turns the API off for ARXIV_API_PAUSE in this process.
+ARXIV_SHADOW = os.environ.get("ARXIV_SHADOW", "1") == "1"
+ARXIV_API_PAUSE = timedelta(hours=3)
+_arxiv_api_paused_until: Optional[datetime] = None
+
+
+def _shadow_compare(keywords: list[str], d_from: date, d_to: date, max_results: int, local: list[dict]) -> list[dict]:
+    global _arxiv_api_paused_until
+    label = _keywords_label(keywords)
+    if _arxiv_api_paused_until and datetime.utcnow() < _arxiv_api_paused_until:
+        return local
+    failed: list[str] = []
+    api = _collect_arxiv(keywords, d_from, d_to, max_results, [], failed)
+    if failed:
+        _arxiv_api_paused_until = datetime.utcnow() + ARXIV_API_PAUSE
+        _log.warning("[arxiv-shadow] '%s' %s..%s: API did not answer, not asked again until %s UTC",
+                     label, d_from, d_to, _arxiv_api_paused_until.strftime("%H:%M"))
+        return local
+    local_ids = {p["arxiv_id"] for p in local}
+    api_only = [p for p in api if p["arxiv_id"] not in local_ids]
+    api_ids = {p["arxiv_id"] for p in api}
+    not_in_copy = [p["arxiv_id"] for p in api_only if arxiv_oai.get(p["arxiv_id"]) is None]
+    _log.info("[arxiv-shadow] '%s' %s..%s: local %d, API %d, both %d | API only, not in copy: %s | API only, "
+              "no phrase match: %s | local only: %s", label, d_from, d_to, len(local), len(api),
+              len(local_ids & api_ids), not_in_copy,
+              [p["arxiv_id"] for p in api_only if p["arxiv_id"] not in not_in_copy],
+              sorted(local_ids - api_ids))
+    return local + api_only
+
+
 def _apply_search_outcome(crawl_log, failed_keywords: list[str], keywords: list[str]) -> None:
     """Set the final status. Every arXiv query erroring out (429/503) means the window was never
     searched — that's an "error", not a quiet day. Some failing is a success with a warning message."""
@@ -2015,6 +2057,23 @@ def search_arxiv_with_full_papers(
         warnings = []
     if not keywords:
         return []
+    try:
+        arxiv_oai.harvest_new()  # skipped if the copy was brought up to date in the last hour
+    except Exception as e:  # the copy is at most a day behind then; each crawl searches 5 days back
+        _log.error("[arxiv-oai] harvest failed, searching the copy as it is: %s", e)
+    stale = arxiv_oai.covers(date_from) and not arxiv_oai.fresh()
+    if stale:
+        _log.error("[arxiv-oai] local copy last harvested %s, too old: using the arXiv API",
+                   arxiv_oai.state().get("harvested_through"))
+    if arxiv_oai.covers(date_from) and not stale:
+        papers = arxiv_oai.search(keywords, date_from, date_to)
+        _log.info("[arxiv-oai] '%s' %s..%s: %d papers from the local copy", _keywords_label(keywords),
+                  date_from, date_to, len(papers))
+        if ARXIV_SHADOW:
+            papers = _shadow_compare(keywords, date_from, date_to, max_results, papers)
+        return papers
+    if not stale:
+        _log.info("[arxiv-oai] local copy starts %s, after %s: using the arXiv API", arxiv_oai.covered_from(), date_from)
     papers = []
     seen_ids = set()
     for paper in _collect_arxiv(keywords, date_from, date_to, max_results, warnings, failed_keywords):
@@ -3934,12 +3993,8 @@ def backfill_missing_paper_metadata() -> int:
             continue
 
         try:
-            with _ArxivLockCtx():
-                results = list(arxiv.Client(delay_seconds=3.1).results(
-                    arxiv.Search(id_list=[paper.arxiv_id])
-                ))
-            if results:
-                r = results[0]
+            r = _arxiv_by_id(paper.arxiv_id)
+            if r:
                 missing = []
                 if not has_title:
                     paper.title = r.title

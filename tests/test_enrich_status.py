@@ -146,7 +146,7 @@ def test_a_failing_why_line_does_not_stop_the_add(app, added):
 def test_arxiv_add_that_crashes_still_clears_the_status(app, added):
     with app.app_context(), \
             patch("app.crawl.threading.Thread", _SyncThread), \
-            patch("app.crawl._ArxivLockCtx", side_effect=RuntimeError("boom")):
+            patch("app.crawl.counted", side_effect=RuntimeError("boom")):
         with pytest.raises(RuntimeError):
             crawl.start_collection_add_async(added["project"], "2610.00001", added["paper"], app)
     assert crawl.enrich_step(added["paper"]) is None  # the card stops saying "fetching"

@@ -17,6 +17,8 @@ os.environ.setdefault("LLM_MODELS", "test-model-large,test-model-small")
 os.environ.setdefault("SECRET_KEY", "test-secret")
 os.environ.setdefault("SITE_PASSWORD", "testpass")
 os.environ["FIGURES_DIR"] = tempfile.mkdtemp(prefix="figures-")  # Figure 1 PNGs cut from PDFs (app/figures.py)
+# The local arXiv copy (app/arxiv_oai.py): empty, so crawls in tests use the (mocked) arXiv API unless a test fills it
+os.environ["ARXIV_MIRROR_DB"] = os.path.join(tempfile.mkdtemp(prefix="arxiv-mirror-"), "arxiv_mirror.db")
 
 import pytest
 
@@ -38,6 +40,14 @@ def app(db_file):
     _app = create_app()
     _app.config["TESTING"] = True
     yield _app
+
+
+@pytest.fixture(autouse=True)
+def _no_oai_harvest(request, monkeypatch):
+    """No test harvests arXiv over the network by accident; tests marked oai_harvest keep the real function."""
+    if "oai_harvest" not in request.keywords:
+        from app import arxiv_oai
+        monkeypatch.setattr(arxiv_oai, "harvest_new", lambda *a, **kw: None)
 
 
 @pytest.fixture

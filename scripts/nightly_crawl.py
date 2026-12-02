@@ -26,6 +26,7 @@ except ImportError:
 from app import create_app, db
 from app.models import CrawlLog, Project, Paper, ProjectPaper
 from app.utils import nightly_marker
+from app import arxiv_oai
 from app.crawl import run_crawl, refresh_from_full_text, send_carry_notification, _search_warning, backfill_missing_paper_metadata, get_citation_counts, _arxiv_doi_ref, send_notification
 from app.utils import base_arxiv_id
 from app import activity
@@ -245,6 +246,14 @@ def _nightly_crawl():
             for p in caught_up:
                 _log.warning("[nightly] catching up %s (scheduled for %02d:00 UTC, no nightly crawl yet today)",
                              p.name, p.crawl_hour)
+
+        # The local arXiv copy (app/arxiv_oai.py): what arXiv changed since the last harvest, once for all projects
+        try:
+            n = arxiv_oai.harvest_new(progress=_log.info, force=True)
+            _log.info("[nightly] arXiv copy: %s", f"{n:,} records harvested" if n is not None else
+                      "another harvest is running, using the copy as it is")
+        except Exception as e:  # the crawls then search the copy as it is (each searches 5 days back)
+            _log.error("[nightly] arXiv copy: harvest failed: %s", e)
 
         retry_queue: list = []
         for idx, project in enumerate(projects, 1):

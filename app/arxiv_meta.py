@@ -60,11 +60,20 @@ def _due(limit: int) -> list:
 
 
 def _fetch(ids: list[str]) -> dict:
-    """base arXiv id -> meta for one batch (one request)."""
+    """base arXiv id -> meta for one batch: from the local copy (app/arxiv_oai.py), the rest in one API request."""
+    from app import arxiv_oai
+    found = {}
+    for i in ids:
+        paper = arxiv_oai.get(i)
+        if paper:
+            found[base_arxiv_id(i)] = paper["arxiv_meta"]
+    ids = [i for i in ids if base_arxiv_id(i) not in found]
+    if not ids:
+        return found
     with _ArxivLockCtx():
         client = arxiv.Client(page_size=len(ids), num_retries=1, delay_seconds=3.1)
         results = list(client.results(arxiv.Search(id_list=ids, max_results=len(ids))))
-    return {base_arxiv_id(r.entry_id.split("/abs/")[-1]): from_result(r) for r in results}
+    return found | {base_arxiv_id(r.entry_id.split("/abs/")[-1]): from_result(r) for r in results}
 
 
 def refresh(batches: int = META_BATCHES_PER_RUN) -> int:

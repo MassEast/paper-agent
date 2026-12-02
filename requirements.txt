@@ -11,3 +11,4 @@ pypdf
 pymupdf==2.1
 markdown-it-py
 mdit-py-plugins
+pylatexenc==2.10
