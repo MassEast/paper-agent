@@ -175,7 +175,7 @@
                 </button>
             </div>
             <div class="inbox-search">
-                <input type="text" name="search" placeholder="Search titles, authors, notes…" value="{{ search_query or '' }}"
+                <input type="text" name="search" placeholder="Search titles, authors, notes, arXiv ids, links…" value="{{ search_query or '' }}"
                     hx-get="/projects/{{ project.slug }}/papers" hx-target="#paper-list"
                     hx-trigger="keyup changed delay:300ms" class="focus-ring">
                 <a href="/project/{{ project.slug }}/export.csv" download class="focus-ring inbox-csv"

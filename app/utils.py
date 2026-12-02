@@ -94,7 +94,31 @@ def _http_client(public_only: bool = False, **kwargs) -> httpx.Client:
     headers = {"User-Agent": USER_AGENT, **headers}
     if public_only:
         kwargs["event_hooks"] = {"request": [_refuse_internal]}
+    kwargs["transport"] = _ArxivExportTransport(kwargs.get("transport") or httpx.HTTPTransport())
     return httpx.Client(headers=headers, **kwargs)
+
+
+ARXIV_EXPORT_HOST = "export.arxiv.org"
+_ARXIV_MAIN_HOSTS = ("arxiv.org", "www.arxiv.org")
+
+
+class _ArxivExportTransport(httpx.BaseTransport):
+    """Sends every request for arxiv.org to export.arxiv.org, redirects included: arXiv asks programs to use
+    export.arxiv.org, its copy set aside for programmatic access, and to leave the main site to people
+    (arxiv.org/denied.html). It serves the same /abs, /html and /pdf paths. Links shown to people keep
+    arxiv.org; only what the server fetches goes to export (since 2026-12-02)."""
+
+    def __init__(self, inner: httpx.BaseTransport):
+        self._inner = inner
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.host in _ARXIV_MAIN_HOSTS:
+            request.url = request.url.copy_with(host=ARXIV_EXPORT_HOST)
+            request.headers["Host"] = ARXIV_EXPORT_HOST
+        return self._inner.handle_request(request)
+
+    def close(self) -> None:
+        self._inner.close()
 
 
 # Global arXiv/ar5iv rate-limit enforcement: at most one request in flight at a time, with a

@@ -347,3 +347,24 @@ def test_a_collected_paper_is_shown_in_collection_and_new_papers_goes_on_after_i
         assert visible("new-papers-list").startswith("paper-card-2602-00003-")
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("query", [
+    "2602.00007", "2602.00007v2", "https://arxiv.org/abs/2602.00007", "arxiv.org/pdf/2602.00007v1",
+    "10.48550/arXiv.2602.00007", "https://doi.org/10.48550/arXiv.2602.00007",
+])
+def test_search_finds_a_paper_by_arxiv_id_link_or_doi(c, big_project, query):
+    from urllib.parse import quote
+    html = c.get(f"/projects/pl-proj?search={quote(query)}").data.decode()
+    assert _cards(_section(html, "new")) == ["2602-00007"]
+
+
+def test_search_finds_a_paper_by_its_card_link(c, big_project, app):
+    from urllib.parse import quote
+    with app.app_context():
+        p = Paper.query.filter_by(arxiv_id="2603.00001").first()
+        p.doi = "10.1000/xyz.123"
+        db.session.commit()
+    for query in ("https://example.org/projects/pl-proj?paper=2603.00001", "10.1000/XYZ.123"):
+        html = c.get(f"/projects/pl-proj?search={quote(query)}").data.decode()
+        assert _cards(_section(html, "col")) == ["2603-00001"], query

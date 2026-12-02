@@ -86,7 +86,7 @@ class TestSeeds:
                 _item("No DOI", {})]})
 
         real = httpx.Client
-        with patch.object(crawl.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)), \
+        with patch.object(crawl.httpx, "Client", lambda **kw: real(**{**kw, "transport": httpx.MockTransport(handler)})), \
                 patch.object(crawl, "_ScholarLockCtx", contextlib.nullcontext), \
                 patch.object(crawl, "split_scholar_records", return_value={}):
             recs = crawl.get_semantic_scholar_recommendations(["2401.00001", "DOI:10.1/seed", "f" * 40])

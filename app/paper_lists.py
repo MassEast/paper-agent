@@ -10,6 +10,7 @@ The page keeps the sort/filter state in JS (window._paperSort / _paperFilter, se
 sends it with every htmx request; list_state() reads it back. Defaults match the JS defaults.
 """
 
+import re
 from datetime import datetime
 
 from app import members
@@ -83,15 +84,34 @@ def _tag_group(tags):
     return min((_TAG_GROUP_ORDER[t] for t in tags if t in _TAG_GROUP_ORDER), default=3)
 
 
+_ARXIV_ID_RE = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
+_DOI_RE = re.compile(r"\b(10\.\d{4,9}/\S+)", re.I)
+_APP_LINK_RE = re.compile(r"[?&]paper=([^&#\s]+)")
+
+
+def _search_filter(text):
+    """What the search box matches: the words in title, abstract, authors, institutions or notes, and a paper
+    named by its arXiv id, an arXiv/DOI link, a DOI, or a link to its card here (?paper=...)."""
+    q = f"%{text}%"
+    cond = (Paper.title.ilike(q) | Paper.abstract.ilike(q) | Paper.authors.ilike(q)
+            | Paper.institutions.ilike(q) | ProjectPaper.notes.ilike(q)
+            | Paper.arxiv_id.ilike(q) | Paper.doi.ilike(q) | Paper.page_url.ilike(q))
+    if m := _APP_LINK_RE.search(text):
+        if paper := Paper.by_ref(m.group(1)):
+            cond = cond | (Paper.id == paper.id)
+    if m := _ARXIV_ID_RE.search(text):
+        cond = cond | (Paper.arxiv_id == m.group(1))  # stored unversioned
+        cond = cond | Paper.doi.ilike(f"10.48550/arxiv.{m.group(1)}")
+    if m := _DOI_RE.search(text):
+        cond = cond | Paper.doi.ilike(m.group(1).rstrip(".,;)"))
+    return cond
+
+
 def sections(project, state) -> dict:
     """Every section's papers, sorted and filtered, plus the counts the headers show."""
     query = ProjectPaper.query.filter_by(project_id=project.id)
     if state["search"]:
-        q = f"%{state['search']}%"
-        query = query.join(Paper).filter(
-            Paper.title.ilike(q) | Paper.abstract.ilike(q) | Paper.authors.ilike(q)
-            | Paper.institutions.ilike(q) | ProjectPaper.notes.ilike(q)
-        )
+        query = query.join(Paper).filter(_search_filter(state["search"]))
     me = members.current(project)  # per_person projects: New Papers and tags are this person's own
     lists = {"new": [], "col": [], "trash": []}
     for pp in query.all():
