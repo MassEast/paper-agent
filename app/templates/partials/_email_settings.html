@@ -1,0 +1,44 @@
+{# Every notification address with how often it gets crawl emails (app/weekly.py), a × to remove it and a field to
+   add one. Every change saves at once (POST /projects/<slug>/email-settings, which answers with this partial).
+   Expects project, email_prefs, people_by_email (address -> ProjectMember, in per-person projects), optional error. #}
+<div id="email-settings" style="margin-bottom: 4px;">
+    {% for email, value in email_prefs.items() %}
+    {% set m = people_by_email.get(email) %}
+    <div style="display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle);">
+        {% if m %}<span style="width: 10px; height: 10px; border-radius: 9999px; background: {{ m.color }}; flex: none;"></span>{% endif %}
+        <span style="flex: 1; min-width: 0; font-size: 0.8rem; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" data-tip="{{ email }}">
+            {% if m %}<b style="color: {{ m.color }}; font-weight: 600;">{{ m.name }}</b> · {% endif %}{{ email }}</span>
+        <span role="group" aria-label="How often {{ email }} gets crawl emails"
+            style="display: inline-flex; border: 1px solid var(--border-default); border-radius: var(--radius-md); overflow: hidden; flex: none;">
+            {% for opt, label, tip in [("nightly", "Nightly", "An email on every night the crawl added papers"),
+                                        ("weekly", "Weekly", "One summary on Monday of the week's papers still in New Papers"),
+                                        ("off", "Off", "No crawl emails (papers someone sends with Notify still come)")] %}
+            <button type="button" class="focus-ring" data-tip="{{ tip }}" aria-pressed="{{ 'true' if value == opt else 'false' }}"
+                hx-post="/projects/{{ project.slug }}/email-settings" hx-vals='{{ {"email": email, "setting": opt} | tojson }}'
+                hx-target="#email-settings" hx-swap="outerHTML"
+                style="font-size: 0.72rem; padding: 4px 10px; border: none; cursor: pointer; {% if not loop.first %}border-left: 1px solid var(--border-default);{% endif %}
+                {% if value == opt %}background: var(--accent); color: white; font-weight: 600;{% else %}background: var(--paper-3); color: var(--ink-3);{% endif %}">{{ label }}</button>
+            {% endfor %}
+        </span>
+        <button type="button" class="focus-ring" aria-label="Remove {{ email }}" data-tip="Remove {{ email }}"
+            hx-post="/projects/{{ project.slug }}/email-settings" hx-vals='{{ {"remove": email} | tojson }}'
+            hx-confirm="Remove {{ email }}? They get no more emails from this project."
+            hx-target="#email-settings" hx-swap="outerHTML"
+            style="flex: none; width: 24px; height: 24px; border: none; background: none; color: var(--ink-4); font-size: 1.1rem; line-height: 1; cursor: pointer; border-radius: var(--radius-md);">×</button>
+    </div>
+    {% endfor %}
+    <form hx-post="/projects/{{ project.slug }}/email-settings" hx-target="#email-settings" hx-swap="outerHTML"
+        style="display: flex; gap: 8px; margin-top: 10px;">
+        <input type="email" name="add" id="email-add-input" required placeholder="Add an email address…"
+            aria-label="Add an email address" autocomplete="off" {% if error %}value="{{ error.value }}" autofocus{% endif %}
+            style="flex: 1; min-width: 0; height: 32px; background-color: var(--paper-3); border: 1px solid {% if error %}var(--error){% else %}var(--border-default){% endif %}; border-radius: var(--radius-md); padding: 0 10px; color: var(--ink-1); font-size: 0.8rem; outline: none;">
+        <button type="submit" id="email-add-btn" class="focus-ring"
+            style="flex: none; height: 32px; padding: 0 14px; border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--paper-3); color: var(--ink-2); font-size: 0.8rem; font-weight: 600; cursor: pointer;">+ Add</button>
+    </form>
+    {% if error %}<p style="font-size: 0.72rem; color: var(--error); margin: 4px 0 0 0;">{{ error.text }}</p>{% endif %}
+    <p style="font-size: 0.7rem; color: var(--ink-5); margin: 8px 0 0 0;">
+        <b>Nightly</b>: an email on every night the crawl added papers. <b>Weekly</b>: one summary on Monday of the
+        week's papers{% if project.per_person %} still in that person's New Papers{% else %} still in New Papers{% endif %}.
+        <b>Off</b>: no crawl emails. Papers someone sends with Notify always come. The crawl itself runs every night either way.
+        {% if not email_prefs %}New addresses start on Weekly.{% endif %}</p>
+</div>

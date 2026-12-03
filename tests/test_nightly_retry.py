@@ -19,7 +19,8 @@ def _run(app, results_by_call):
         for p in Project.query.all():
             p.crawl_hour = None
         proj = Project(name="Nightly Retry", slug="nightly-retry", research_interest="x",
-                       saved_keywords='["a", "b"]', crawl_hour=1, notification_emails='["x@y.z"]')
+                       saved_keywords='["a", "b"]', crawl_hour=1, notification_emails='["x@y.z"]',
+                       email_prefs='{"[\\"x@y.z\\"]": "nightly"}')
         db.session.add(proj)
         db.session.commit()
     calls = []

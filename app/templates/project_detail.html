@@ -1440,88 +1440,11 @@
                     Notifications and Nightly Crawl
                 </h2>
 
-                <p style="font-size: 0.75rem; color: var(--ink-4); margin-bottom: 8px;">Email when new papers are found
-                </p>
+                <p style="font-size: 0.75rem; color: var(--ink-4); margin-bottom: 8px;">Who gets an email when new papers
+                    are found, and how often</p>
                 <p style="font-size: 0.75rem; color: var(--ink-4); margin-bottom: 8px;">Sender: <span
                         style="color: var(--accent-muted);">{{ notification_sender }}</span></p>
-                <div>
-                    <input type="text" id="notification-emails-{{ project.id }}" placeholder="your@email.com"
-                        value="{{ project.notification_emails or '' }}" oninput="setEmailDirty('{{ project.id }}')"
-                        style="width: 100%; height: var(--input-height); background-color: var(--paper-3); border: 1px solid var(--border-default); border-radius: var(--radius-md); padding: 0 12px; color: var(--ink-1); margin-bottom: 8px; outline: none;">
-                    <div id="notification-emails-tags-{{ project.id }}" class="flex flex-wrap gap-1"
-                        style="margin-bottom: 8px;">
-                        {% for _email in (project.notification_emails or '').split(',') %}
-                        {% if _email.strip() %}
-                        <span
-                            style="padding: 2px 8px; font-size: 0.75rem; background-color: color-mix(in oklch, var(--accent) 20%, var(--paper-2)); color: var(--ink-2); border-radius: 9999px;">{{
-                            _email.strip() }}</span>
-                        {% endif %}
-                        {% endfor %}
-                    </div>
-                    <div class="flex items-center justify-between">
-                        <span id="email-save-status-{{ project.id }}"
-                            style="font-size: 0.75rem; color: var(--ink-4); min-height: 1lh;">Separate multiple with
-                            commas</span>
-                        <button type="button" id="email-save-btn-{{ project.id }}" class="focus-ring" disabled
-                            onclick="saveNotificationEmails('{{ project.slug }}', '{{ project.id }}')"
-                            style="height: var(--button-height); padding: 0 20px; min-width: 90px; white-space: nowrap; background-color: var(--paper-3); color: var(--ink-4); border-radius: var(--radius-md); border: 1px solid var(--border-default); font-size: 0.8rem; display: inline-flex; align-items: center; justify-content: center; gap: 6px; opacity: 0.55; cursor: not-allowed;">
-                            Save
-                        </button>
-                    </div>
-                </div>
-                <script>
-                    (function () {
-                        let _emailSaved = {{ (project.notification_emails or '') | tojson
-                    }};
-                    function setEmailDirty(pid) {
-                        const input = document.getElementById('notification-emails-' + pid);
-                        const btn = document.getElementById('email-save-btn-' + pid);
-                        const dirty = input.value !== _emailSaved;
-                        btn.disabled = !dirty;
-                        btn.style.backgroundColor = dirty ? 'var(--accent)' : 'var(--paper-3)';
-                        btn.style.color = dirty ? 'var(--accent-ink)' : 'var(--ink-4)';
-                        btn.style.opacity = dirty ? '1' : '0.55';
-                        btn.style.cursor = dirty ? 'pointer' : 'not-allowed';
-                    }
-                    window.setEmailDirty = setEmailDirty;
-                    function renderEmailTags(pid, emailsCsv) {
-                        const wrap = document.getElementById('notification-emails-tags-' + pid);
-                        const parsed = (emailsCsv || '').split(',').map(s => s.trim()).filter(Boolean);
-                        wrap.innerHTML = parsed.map(e =>
-                            '<span style="padding: 2px 8px; font-size: 0.75rem; background-color: color-mix(in oklch, var(--accent) 20%, var(--paper-2)); color: var(--ink-2); border-radius: 9999px;">'
-                            + e.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</span>'
-                        ).join('');
-                    }
-                    function saveNotificationEmails(slug, pid) {
-                        const input = document.getElementById('notification-emails-' + pid);
-                        const btn = document.getElementById('email-save-btn-' + pid);
-                        const status = document.getElementById('email-save-status-' + pid);
-                        btn.disabled = true;
-                        const body = new URLSearchParams({ notification_emails: input.value });
-                        fetch('/projects/' + slug + '/notification-emails', { method: 'POST', body, headers: { 'HX-Request': 'true' } })
-                            .then(r => { if (!r.ok) throw new Error(r.status); return r.text(); }).then(msg => {
-                                if (msg.toLowerCase().includes('invalid')) {
-                                    status.innerHTML = '<span style="color:var(--error);font-size:0.75rem;">' + msg.replace(/<[^>]+>/g, '') + '</span>';
-                                    btn.disabled = false;
-                                    btn.style.backgroundColor = 'var(--accent)'; btn.style.color = 'var(--accent-ink)';
-                                    btn.style.opacity = '1'; btn.style.cursor = 'pointer';
-                                } else {
-                                    _emailSaved = input.value;
-                                    htmx.trigger(document.body, 'crawlSetupChanged');  // the "To turn it on" checklist
-                                    status.innerHTML = '';
-                                    renderEmailTags(pid, input.value);
-                                    btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none"><use href="/static/icons.svg#icon-check"></use></svg> Saved';
-                                    btn.style.opacity = '0.55'; btn.style.cursor = 'not-allowed';
-                                    setTimeout(() => { btn.textContent = 'Save'; setEmailDirty(pid); }, 2000);
-                                }
-                            }).catch(() => {
-                                status.innerHTML = '<span style="color:var(--error);font-size:0.75rem;">Not saved — check your connection and try again</span>';
-                                setEmailDirty(pid);
-                            });
-                    }
-                    window.saveNotificationEmails = saveNotificationEmails;
-                    }) ();
-                </script>
+                {% include "partials/_email_settings.html" %}
 
                 <hr style="border-color: var(--border-subtle); margin: 12px 0;">
 
@@ -1657,6 +1580,8 @@
         if (e.key === 'Escape' && document.body.classList.contains('drawer-open')) closeDrawers();
     });
     {% if request.args.get('add_info') %}openDrawer('add');{% endif %}
+    {# The link at the bottom of the crawl emails #}
+    {% if request.args.get('settings') == 'email' %}openDrawer('settings', 'email-settings');{% endif %}
 </script>
 
 

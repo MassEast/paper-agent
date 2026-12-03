@@ -1,17 +1,18 @@
 import json
 import os
 import random
+import re
 import threading
 import uuid
 from datetime import date, timedelta, datetime
 
-from flask import current_app, make_response, render_template, request, redirect, url_for, jsonify
+from flask import abort, current_app, make_response, render_template, request, redirect, url_for, jsonify
 
 from app import db
 from app.auth import login_required
 from app.usage import counted, project_usage, usage_by_project, KINDS as USAGE_KINDS
 from app.models import Project, ProjectPaper, Paper, CrawlLog, ScreenedPaper
-from app import members, paper_lists
+from app import members, paper_lists, weekly
 from app.routes import projects_bp
 from app.crawl import (
     start_crawl_async,
@@ -196,6 +197,8 @@ def detail(slug):
         llm_api_base=os.environ.get("LLM_API_BASE", ""),
         cost_comparison_model=os.environ.get("LLM_COST_COMPARISON_MODEL", "Claude Sonnet 4.6"),
         notification_sender=os.environ.get("RESEND_FROM", "Paper Agent <notifications@example.com>"),
+        email_prefs=weekly.prefs(project),
+        people_by_email=_people_by_email(project),
     )
 
 
@@ -691,24 +694,25 @@ def setup_changed(body):
     return resp
 
 
+_EMAIL_RE = re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
+
+
 @projects_bp.route("/<slug>/notification-emails", methods=["POST"])
 @login_required
 def update_notification_emails(slug):
     project = Project.query.filter_by(slug=slug).first_or_404()
 
-    import re as _re
-    _email_re = _re.compile(r'^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$')
-
     emails_raw = request.form.get("notification_emails", "").strip()
     if not emails_raw:
         project.notification_emails = None
+        weekly.sync(project)
         db.session.commit()
         if request.headers.get("HX-Request"):
             return setup_changed('<span style="color: var(--success); font-size: 0.75rem;">Cleared</span>')
         return redirect(url_for("projects.detail", slug=slug))
 
     candidates = [e.strip() for e in emails_raw.split(",") if e.strip()]
-    invalid = [e for e in candidates if not _email_re.match(e)]
+    invalid = [e for e in candidates if not _EMAIL_RE.match(e)]
     if invalid:
         if request.headers.get("HX-Request"):
             return '<span style="color: var(--error); font-size: 0.75rem;">Invalid input. Use comma-separated emails only</span>'
@@ -717,12 +721,51 @@ def update_notification_emails(slug):
     emails = ",".join(candidates)
     project.notification_emails = emails
     members.sync_from_emails(project)  # every address is a person (named from the address, editable)
+    weekly.sync(project)  # new addresses get the weekly email, removed ones are forgotten
     db.session.commit()
 
     if request.headers.get("HX-Request"):
         return setup_changed('<span style="color: var(--success); font-size: 0.75rem;">Saved</span>')
 
     return redirect(url_for("projects.detail", slug=slug))
+
+
+@projects_bp.route("/<slug>/email-settings", methods=["GET", "POST"])
+@login_required
+def email_settings(slug):
+    """The address list in Settings (app/weekly.py): POST email + setting changes how often one address gets crawl
+    emails, add adds an address (new ones get weekly), remove takes one off. Answers with the list."""
+    project = Project.query.filter_by(slug=slug).first_or_404()
+    error = None
+    current = [e.strip() for e in (project.notification_emails or "").split(",") if e.strip()]
+    if request.method == "POST":
+        if "add" in request.form:
+            new = request.form["add"].strip()
+            if not _EMAIL_RE.match(new):
+                error = {"value": new, "text": "That doesn't look like an email address."}
+            elif new.lower() not in {e.lower() for e in current}:
+                project.notification_emails = ",".join(current + [new])
+                members.sync_from_emails(project)
+        elif "remove" in request.form:
+            gone = request.form["remove"].strip().lower()
+            project.notification_emails = ",".join(e for e in current if e.lower() != gone) or None
+        else:
+            email = request.form.get("email", "")
+            if email.strip().lower() not in weekly.prefs(project):
+                abort(400)
+            weekly.set_setting(project, email, request.form.get("setting", ""))
+        weekly.sync(project)
+        db.session.commit()
+    body = render_template("partials/_email_settings.html", project=project, email_prefs=weekly.prefs(project),
+                           people_by_email=_people_by_email(project), error=error)
+    # The nightly-crawl checklist needs an address: let the banner redraw itself
+    return setup_changed(body) if request.method == "POST" and "setting" not in request.form else body
+
+
+def _people_by_email(project) -> dict:
+    if not project.per_person:
+        return {}
+    return {(m.email or "").lower(): m for m in members.members(project) if m.email}
 
 
 @projects_bp.route("/<slug>/toggle-nightly-crawl", methods=["POST"])

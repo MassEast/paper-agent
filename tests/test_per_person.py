@@ -257,7 +257,12 @@ def test_an_email_link_says_who_clicked(client, team):
 
 
 def test_everyone_gets_their_own_email_with_their_own_links(team, app):
+    from app import weekly
     with app.app_context():
+        project = Project.query.get(team["id"])
+        for e in ("justus.westerhoff@example.org", "FelixMaria.Doe@example.org"):
+            weekly.set_setting(project, e, "nightly")
+        db.session.commit()
         paper = Paper.query.get(team["papers"][0])
         with patch("app.crawl.send_notification", return_value=True) as send, \
                 patch.object(crawl, "_fetch_figure_html", return_value=""):

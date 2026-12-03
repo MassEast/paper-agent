@@ -22,6 +22,9 @@ class Project(db.Model):
     slug = db.Column(db.Text, unique=True, nullable=False)
     research_interest = db.Column(db.Text)
     notification_emails = db.Column(db.Text)
+    # JSON {address: "nightly" | "weekly" | "off"}, how often each address gets crawl emails (app/weekly.py)
+    email_prefs = db.Column(db.Text, default="{}")
+    weekly_sent_at = db.Column(db.DateTime)  # when the last weekly email went out (app/weekly.py)
     saved_keywords = db.Column(db.Text)  # JSON array; persisted per project for nightly crawl
     crawl_hour = db.Column(db.Integer)   # hour (1-4 UTC) when the nightly CronJob crawls this project
     use_biorxiv = db.Column(db.Boolean, default=False)  # nightly crawl also searches bioRxiv; Find Papers starts from it

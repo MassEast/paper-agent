@@ -77,9 +77,10 @@ def test_setup_changes_tell_the_banner_to_redraw(c, proj):
 
 
 def test_fetch_saves_on_the_page_fire_the_redraw_too(c, proj):
-    """Research interest, keywords and emails are saved with fetch(), which ignores HX-Trigger."""
+    """Research interest and keywords are saved with fetch(), which ignores HX-Trigger. (Emails are added with
+    htmx since 2026-12-03, whose HX-Trigger header does it.)"""
     html = c.get("/projects/banner-proj").data.decode()
-    assert html.count("htmx.trigger(document.body, 'crawlSetupChanged')") == 3
+    assert html.count("htmx.trigger(document.body, 'crawlSetupChanged')") == 2
 
 
 def test_saving_no_keywords_clears_them(c, app, proj):
@@ -136,8 +137,8 @@ def test_checklist_updates_live_and_banner_goes_when_switched_on(live_server, br
     pg.evaluate("window.__notReloaded = true")
     pg.locator(".pd-actions button[aria-label=Settings]").click()  # email and the nightly switch are in Settings
 
-    pg.fill(f"#notification-emails-{proj['project']}", "someone@example.org")
-    pg.locator(f"#email-save-btn-{proj['project']}").click()
+    pg.fill("#email-add-input", "someone@example.org")
+    pg.locator("#email-add-btn").click()
     pg.wait_for_selector("text=Now switch on")
     assert pg.locator("#crawl-off-banner li.done").count() == 4
 

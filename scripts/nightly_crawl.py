@@ -29,7 +29,7 @@ from app.utils import nightly_marker
 from app import arxiv_oai
 from app.crawl import run_crawl, refresh_from_full_text, send_carry_notification, _search_warning, backfill_missing_paper_metadata, get_citation_counts, _arxiv_doi_ref, send_notification
 from app.utils import base_arxiv_id
-from app import activity
+from app import activity, weekly
 
 _log = logging.getLogger(__name__)
 
@@ -95,14 +95,14 @@ def _refresh_citations():
 def _notify_failure(project, message):
     """Log + email the project's notification addresses about a failed nightly crawl."""
     _log.error("[nightly] ✗ FAILED: %s — %s", project.name, message)
-    if not project.notification_emails:
+    if not weekly.addresses(project, "nightly"):
         return
     server_url = os.environ.get("SERVER_URL", "http://localhost:5001")
     project_url = f"{server_url}/projects/{project.slug}"
     send_notification(
         subject=f"[{project.name}] Nightly crawl failed",
         message="",
-        project_emails=project.notification_emails,
+        project_emails=weekly.addresses(project, "nightly"),
         content_html=(
             f'<p style="margin:0 0 10px 0;">The nightly crawl for project '
             f'<strong>{project.name}</strong> failed:</p>'
@@ -118,14 +118,14 @@ def _notify_search_failed(project, tries):
     """arXiv never answered tonight and nothing else was found: say so plainly, not "crawl failed".
     Nothing is lost yet — each night searches the last CRAWL_DAYS_BACK days again."""
     _log.error("[nightly] ✗ arXiv did not answer for %s after %d tries", project.name, tries)
-    if not project.notification_emails:
+    if not weekly.addresses(project, "nightly"):
         return
     days_back = int(os.environ.get("CRAWL_DAYS_BACK", "5"))
     project_url = f"{os.environ.get('SERVER_URL', 'http://localhost:5001')}/projects/{project.slug}"
     send_notification(
         subject=f"[{project.name}] arXiv search could not run tonight",
         message="",
-        project_emails=project.notification_emails,
+        project_emails=weekly.addresses(project, "nightly"),
         content_html=(
             f'<p style="margin:0 0 10px 0;">arXiv did not answer the search for <strong>{project.name}</strong> '
             f'tonight (rate limited or unavailable, {tries} tries), and Semantic Scholar recommended nothing new.</p>'
@@ -155,7 +155,7 @@ def _inactivity_email(project, idle: int, off_on: datetime | None, turned_off: b
                 f'{p}If nobody uses it, the nightly crawl turns off by itself on '
                 f'<strong>{off_on.strftime("%B")} {off_on.day}, {off_on.year}</strong>. You can turn it back '
                 f'on any time in the project\'s Settings. No longer needed? Turn it off there now.</p>')
-    return send_notification(subject=subject, message="", project_emails=project.notification_emails,
+    return send_notification(subject=subject, message="", project_emails=project.notification_emails,  # everyone, whatever their email setting
                              content_html=body, important=not turned_off)
 
 
@@ -270,13 +270,13 @@ def _nightly_crawl():
             # run_crawl would raise ValueError, and generating keywords without any input is meaningless.
             if not project.research_interest and not keywords_override:
                 _log.warning("[nightly] SKIP %s — no research interest and no keywords", project.name)
-                if project.notification_emails:
+                if weekly.addresses(project, "nightly"):
                     server_url = os.environ.get("SERVER_URL", "http://localhost:5001")
                     project_url = f"{server_url}/projects/{project.slug}"
                     send_notification(
                         subject=f"[{project.name}] Nightly crawl skipped — setup required",
                         message="",
-                        project_emails=project.notification_emails,
+                        project_emails=weekly.addresses(project, "nightly"),
                         content_html=(
                             f'<p style="margin:0 0 10px 0;">The nightly crawl for project '
                             f'<strong>{project.name}</strong> was skipped because no research interest '
@@ -356,6 +356,14 @@ def _nightly_crawl():
             retry_queue = still_failing
         for project, *_ in retry_queue:  # only with NIGHTLY_RETRY_ROUNDS=0: no retry ran
             _log_arxiv_outcome(project, False, 1)
+
+        # Monday: the weekly email to the addresses set to Weekly (app/weekly.py), after the retries so it has
+        # all of tonight's papers
+        for project in projects:
+            try:
+                weekly.maybe_send(project)
+            except Exception as e:  # one project's email must not stop the backfill for all
+                _log.exception("[weekly] %s: failed: %s", project.name, e)
 
         # New Papers screened without the full text (none could be fetched then): read it now. Rejects go to
         # Trash quietly, no email

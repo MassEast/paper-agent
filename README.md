@@ -115,17 +115,18 @@ Return JSON only: {"relevant": true} or {"relevant": false}
 
 | Diagram step                                                   | Prompt                                                                                                 |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Research interest from Collection / refine existing text      | [`RESEARCH_INTEREST_FROM_COLLECTION`](app/prompts.py#L116-L131) / [`RESEARCH_INTEREST_IMPROVE`](app/prompts.py#L204-L221) |
+| Research interest from Collection / refine existing text      | [`RESEARCH_INTEREST_FROM_COLLECTION`](app/prompts.py#L116-L131) / [`RESEARCH_INTEREST_IMPROVE`](app/prompts.py#L218-L235) |
 | Extract keywords                                               | [`KEYWORD_EXTRACTION`](app/prompts.py#L6-L18)                                                          |
 | Quick relevance check                                          | [`RELEVANCE_QUICK`](app/prompts.py#L20-L36)                                                            |
 | Deep relevance check + why it's relevant                       | [`RELEVANCE_DEEP`](app/prompts.py#L38-L62)                                                             |
 | Summary + main contributions                                   | [`SUMMARY_WITH_FULL_CONTENT`](app/prompts.py#L67-L83) / [`MAIN_CONTRIBUTIONS`](app/prompts.py#L103-L114) |
 | Why it's relevant, for copied/moved papers + the one-off refill | [`RELEVANCE_REASON`](app/prompts.py#L85-L101)                                                        |
-| Institutions (LLM fallback, batched after all papers screened) | [`INSTITUTION_EXTRACTION`](app/prompts.py#L193-L202)                                                   |
-| Code, project page, corresponding authors, venue              | [`PAPER_RESOURCES`](app/prompts.py#L147-L191)                                                              |
+| Institutions (LLM fallback, batched after all papers screened) | [`INSTITUTION_EXTRACTION`](app/prompts.py#L207-L216)                                                   |
+| Code, project page, corresponding authors, venue              | [`PAPER_RESOURCES`](app/prompts.py#L161-L205)                                                              |
 | Pick featured paper                                            | [`FEATURED_PAPER_SELECTION`](app/prompts.py#L133-L145)                                                 |
-| Ask about a paper (chat on a card)                             | [`PAPER_CHAT_SYSTEM`](app/prompts.py#L225-L243)                                                        |
-| What changed in a new arXiv version (Update summary)           | [`VERSION_CHANGES`](app/prompts.py#L263-L278)                                                    |
+| Picks of the week (weekly email)                               | [`WEEKLY_PICKS`](app/prompts.py#L147-L159)                                                                 |
+| Ask about a paper (chat on a card)                             | [`PAPER_CHAT_SYSTEM`](app/prompts.py#L239-L257)                                                        |
+| What changed in a new arXiv version (Update summary)           | [`VERSION_CHANGES`](app/prompts.py#L277-L292)                                                    |
 
 ## Quick start
 

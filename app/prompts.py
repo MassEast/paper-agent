@@ -144,6 +144,20 @@ Papers (numbered, with citation counts):
 
 Return JSON only: {{"selected": <number>}}"""
 
+WEEKLY_PICKS = """\
+From the papers a literature crawl added to a research project this week, pick the {n} most worth reading for \
+this project, best first. Prefer papers that introduce a new method, architecture, dataset or finding over \
+surveys, and papers that fit the research interest directly over ones that only touch it. Each paper comes \
+with why the screening found it relevant.
+
+Research interest:
+{research_interest}
+
+Papers:
+{papers}
+
+Return JSON only: {{"selected": [<number>, ...]}}"""
+
 PAPER_RESOURCES = """\
 From a research paper, pick out its own code repository, its own project page, its corresponding authors' emails
 and the venue it was accepted at. Only use the candidates listed below; copy them exactly.

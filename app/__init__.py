@@ -206,6 +206,9 @@ def create_app():
             "ALTER TABLE project_papers ADD COLUMN reject_reason TEXT",
             "ALTER TABLE screened_papers ADD COLUMN reason TEXT",
             SUMMARY_VERSION_BACKFILL_SQL,
+            # How often each address gets crawl emails (app/weekly.py, 2026-12-03)
+            "ALTER TABLE projects ADD COLUMN email_prefs TEXT",
+            "ALTER TABLE projects ADD COLUMN weekly_sent_at DATETIME",
         ]
         for _sql in _migrations:
             try:
@@ -220,6 +223,14 @@ def create_app():
         from app.models import Project as _Project
         for _p in _Project.query.filter(_Project.notification_emails.isnot(None)).all():
             _members_sync.sync_from_emails(_p)
+        db.session.commit()
+
+        # Addresses from before the email setting existed keep their nightly email; new ones get weekly
+        # (app/weekly.py). Only projects never given settings (NULL); new projects start with "{}".
+        import json as _json
+        for _p in _Project.query.filter(_Project.email_prefs.is_(None)).all():
+            _p.email_prefs = _json.dumps({e.strip().lower(): "nightly"
+                                          for e in (_p.notification_emails or "").split(",") if e.strip()})
         db.session.commit()
 
         # Re-enrich papers with missing authors — can happen if the arXiv enrichment thread

@@ -22,7 +22,7 @@ from app.models import ChatMessage, Project, Paper, PaperSummary, ProjectPaper, 
     estimated_cost_eur
 from app.llm import _llm, _llm_json, LLMUnavailableError, MODELS as LLM_MODELS
 import app.prompts as prompts
-from app import arxiv_meta, arxiv_oai, resources
+from app import arxiv_meta, arxiv_oai, resources, weekly
 from app.usage import counted, counts, current_tokens
 from app.biorxiv import search_biorxiv, biorxiv_paper_id, fetch_versions as biorxiv_versions, PDF_URL as BIORXIV_PDF_URL
 from app.utils import _ArxivLockCtx, arxiv_queue_depth, _http_client, _is_safe_external_url, USER_AGENT, base_arxiv_id, \
@@ -1058,8 +1058,9 @@ def _html_figure(arxiv_id: str) -> tuple[Optional[str], Optional[str]]:
     return None, None
 
 
-def _fetch_figure_html(figure_url: str, caption: Optional[str] = None) -> str:
-    """Download figure URL, add white padding, return embedded HTML block. Returns '' on failure."""
+def figure_data_uri(figure_url: str, max_width: Optional[int] = None) -> str:
+    """Download a figure (or read ours from disk), add white padding, return it as a data: URI for an email.
+    max_width: scale down to this many pixels wide (the weekly email's small figures). '' on failure."""
     try:
         path = figures.local_path(figure_url)
         if path:  # Figure 1 cut from the PDF, saved by us
@@ -1079,6 +1080,8 @@ def _fetch_figure_html(figure_url: str, caption: Optional[str] = None) -> str:
             img = Image.open(io.BytesIO(img_data))
             if img.mode != "RGBA":
                 img = img.convert("RGBA")
+            if max_width and img.width > max_width:
+                img = img.resize((max_width, round(img.height * max_width / img.width)), Image.LANCZOS)
             w, h = img.size
             pad_x, pad_y = int(w * 0.05), int(h * 0.05)
             bg = Image.new("RGBA", (w + pad_x * 2, h + pad_y * 2), (255, 255, 255, 255))
@@ -1090,7 +1093,18 @@ def _fetch_figure_html(figure_url: str, caption: Optional[str] = None) -> str:
         except ImportError:
             pass
         import base64
-        data_uri = f"data:{content_type};base64,{base64.b64encode(img_data).decode()}"
+        return f"data:{content_type};base64,{base64.b64encode(img_data).decode()}"
+    except Exception as e:
+        _log.warning("[email] figure %s could not be read: %s", figure_url, e)
+        return ""
+
+
+def _fetch_figure_html(figure_url: str, caption: Optional[str] = None) -> str:
+    """The nightly email's figure block (figure_data_uri + caption). Returns '' on failure."""
+    try:
+        data_uri = figure_data_uri(figure_url)
+        if not data_uri:
+            return ""
         caption_html = (
             f'<p style="margin: 8px 0 0 0; font-size: 11px; color: #6b7280; line-height: 1.5;">'
             f'{html.escape(caption)}</p>'
@@ -1713,6 +1727,7 @@ def notify_crawl_complete(
         + auto_kw_html
         + view_link
         + usage_html
+        + weekly.nightly_footer(dashboard_url)
     )
 
     # Plain-text fallback
@@ -1740,7 +1755,11 @@ def notify_crawl_complete(
     if project_id:
         project = Project.query.get(project_id)
         if project and project.notification_emails:
-            project_emails = project.notification_emails
+            # Only the addresses set to Nightly; the weekly email covers these papers for the others (app/weekly.py)
+            project_emails = weekly.addresses(project, "nightly")
+            if project_emails is None:
+                _log.info("[email] %s: no address wants the nightly email, skipped", project.name)
+                return True
 
     return _send_project_email(project, subject, message, content_html, dashboard_url, project_settings_url,
                                project_emails)
@@ -1992,7 +2011,7 @@ def _collect_arxiv(
 # Shadow period for the local arXiv copy (app/arxiv_oai.py, from 2026-12-02): while on, a crawl also asks the arXiv
 # API, logs what each found ("[arxiv-shadow]" lines in crawl.log/app.log) and keeps both, so nothing is lost while
 # we compare the matching. A search the API doesn't answer turns the API off for ARXIV_API_PAUSE in this process.
-ARXIV_SHADOW = os.environ.get("ARXIV_SHADOW", "1") == "1"
+ARXIV_SHADOW = os.environ.get("ARXIV_SHADOW", "0") == "1"  # off since 2026-12-03: the API only added the newest night, which the copy has a night later
 ARXIV_API_PAUSE = timedelta(hours=3)
 _arxiv_api_paused_until: Optional[datetime] = None
 
