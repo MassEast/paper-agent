@@ -77,6 +77,8 @@ spec:
                   key: SERVER_URL
             - name: LOGS_DIR
               value: "/data/logs"
+            - name: ADMIN_EMAIL  # gets an email when arXiv's OAI feed falls behind (scripts/nightly_crawl.py)
+              value: "you@example.org"
             volumeMounts:
             - name: data
               mountPath: /data

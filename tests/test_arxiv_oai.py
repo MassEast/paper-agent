@@ -202,6 +202,66 @@ def test_harvest_follows_tokens_waits_out_503_and_records_state(mirror, monkeypa
 
 
 @pytest.mark.oai_harvest
+def test_first_harvest_of_a_day_goes_back_and_records_the_newest_datestamp(mirror, monkeypatch):
+    """OAI listed Thursday 2026-12-04's announcement days late; a harvest from the last day alone would skip it."""
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    with arxiv_oai.connect() as conn:
+        arxiv_oai._set_state(conn, "harvested_through", yesterday.isoformat())
+        arxiv_oai._set_state(conn, "harvested_at", datetime.now(timezone.utc).replace(
+            year=yesterday.year, month=yesterday.month, day=yesterday.day).isoformat())
+        arxiv_oai._set_state(conn, "newest_datestamp", (today - timedelta(days=9)).isoformat())
+    seen = []
+    late = today - timedelta(days=3)
+    _serve(monkeypatch, [page(record("2612.00001", "Late", "x", late, stamp=late),
+                              record("2612.00002", "Older", "x", late, stamp=late - timedelta(days=1))),
+                         page()], seen)
+    assert arxiv_oai.harvest_new(force=True) == 2
+    assert seen[0]["from"] == (today - timedelta(days=arxiv_oai.HARVEST_REPEAT_DAYS)).isoformat()
+    assert arxiv_oai.state()["newest_datestamp"] == late.isoformat()
+    assert arxiv_oai.harvest_new(force=True) == 0  # later the same day: from today only
+    assert seen[1]["from"] == today.isoformat()
+    assert arxiv_oai.state()["newest_datestamp"] == late.isoformat()  # an empty harvest keeps it
+
+
+def test_announcement_days_missing_counts_weekdays_and_alerts_once_a_day(mirror):
+    assert arxiv_oai.announcement_days_missing(date(2026, 12, 7)) is None
+    with arxiv_oai.connect() as conn:
+        arxiv_oai._set_state(conn, "newest_datestamp", "2026-12-04")  # a Friday
+    assert arxiv_oai.announcement_days_missing(date(2026, 12, 5)) == 0
+    assert arxiv_oai.announcement_days_missing(date(2026, 12, 7)) == 0  # Monday night: the weekend has none
+    assert arxiv_oai.announcement_days_missing(date(2026, 12, 8)) == 1  # Monday's not listed (yet)
+    assert arxiv_oai.announcement_days_missing(date(2026, 12, 9)) == 2
+    assert arxiv_oai.lag_alert_due(date(2026, 12, 9)) is True
+    assert arxiv_oai.lag_alert_due(date(2026, 12, 9)) is False
+    assert arxiv_oai.lag_alert_due(date(2026, 12, 10)) is True
+
+
+def test_nightly_emails_admin_once_when_the_feed_lags(mirror, monkeypatch):
+    from unittest.mock import patch
+    from scripts import nightly_crawl
+    today = datetime.now(timezone.utc).date()
+    with arxiv_oai.connect() as conn:
+        arxiv_oai._set_state(conn, "newest_datestamp", (today - timedelta(days=7)).isoformat())  # 4–5 weekdays
+    monkeypatch.delenv("ADMIN_EMAIL", raising=False)
+    with patch.object(nightly_crawl, "send_notification") as send:
+        nightly_crawl._check_arxiv_lag()
+        send.assert_not_called()
+        monkeypatch.setenv("ADMIN_EMAIL", "admin@example.org")
+        nightly_crawl._check_arxiv_lag()
+        nightly_crawl._check_arxiv_lag()  # the next hourly run: no second email
+    assert send.call_count == 1
+    assert send.call_args.kwargs["project_emails"] == "admin@example.org"
+    assert "announcement days behind" in send.call_args.kwargs["subject"]
+    with arxiv_oai.connect() as conn:
+        arxiv_oai._set_state(conn, "newest_datestamp", (today - timedelta(days=1)).isoformat())
+        arxiv_oai._set_state(conn, "lag_alert_sent", "")
+    with patch.object(nightly_crawl, "send_notification") as send:
+        nightly_crawl._check_arxiv_lag()
+    send.assert_not_called()
+
+
+@pytest.mark.oai_harvest
 def test_a_failed_harvest_keeps_pages_already_stored_and_raises(mirror, monkeypatch):
     real = httpx.Client
     pages = [page(record("2611.00001", "Looped transformers", "x", date(2026, 11, 20)), token="t1")]

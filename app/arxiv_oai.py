@@ -42,6 +42,12 @@ INITIAL_DAYS = 35  # a copy that was never harvested starts this far back (cover
 HARVEST_MIN_AGE = timedelta(hours=1)  # a crawl starts a harvest only if the last one is older than this
 LOOKUP_MIN_AGE = timedelta(minutes=10)  # same for an id lookup that missed (a run of misses harvests once)
 MAX_STALE_DAYS = 2  # a copy not harvested for longer is not used: crawls fall back to the API, so it fails loudly
+# The first harvest of a day goes back at least this many days: OAI can list a day's records days late, dated back
+# (Thursday 2026-12-04's announcement was still not listed on Monday), and a harvest from the last day would skip them
+HARVEST_REPEAT_DAYS = 4
+# The nightly run emails ADMIN_EMAIL when this many announcement days (weekdays) after the copy's newest record are
+# missing. Normally 0 at night: a day's records are listed by the evening (Fri's by Monday night, nothing at weekends)
+LAG_ALERT_WEEKDAYS = 2
 _NS = {"o": "http://www.openarchives.org/OAI/2.0/", "r": "http://arxiv.org/OAI/arXivRaw/"}
 _latex = LatexNodes2Text()
 _harvest_lock = threading.Lock()  # one harvest per process; the file lock below covers other pods
@@ -124,6 +130,28 @@ def fresh() -> bool:
     leave crawls searching an old copy without anyone noticing, and papers drop out of the 5-day window."""
     through = state().get("harvested_through")
     return bool(through) and date.fromisoformat(through) >= datetime.now(timezone.utc).date() - timedelta(days=MAX_STALE_DAYS)
+
+
+def announcement_days_missing(today: date) -> Optional[int]:
+    """Weekdays after the newest record in the copy and before today (arXiv announces Sunday to Thursday evening
+    US time; those records are dated Monday to Friday). None until a harvest has recorded the newest datestamp."""
+    newest = state().get("newest_datestamp")
+    if not newest:
+        return None
+    d, n = date.fromisoformat(newest) + timedelta(days=1), 0
+    while d < today:
+        n += d.weekday() < 5
+        d += timedelta(days=1)
+    return n
+
+
+def lag_alert_due(today: date) -> bool:
+    """True once per day (the first caller), so the hourly nightly runs email about a lagging feed only once."""
+    with connect() as conn:
+        if _get_state(conn, "lag_alert_sent") == today.isoformat():
+            return False
+        _set_state(conn, "lag_alert_sent", today.isoformat())
+    return True
 
 
 def full_resume_from(until: date) -> Optional[date]:
@@ -246,6 +274,9 @@ def harvest(from_date: Optional[date], until: Optional[date] = None,
             if not token:
                 break
             params = {"verb": "ListRecords", "resumptionToken": token}
+        if newest and newest > (_get_state(conn, "newest_datestamp") or ""):
+            _set_state(conn, "newest_datestamp", newest)
+            conn.commit()
     return total
 
 
@@ -266,8 +297,8 @@ def harvest_new(progress: Callable[[str], None] = None, force: bool = False,
                 min_age: timedelta = HARVEST_MIN_AGE) -> Optional[int]:
     """Bring the copy up to date: everything changed since the last harvest (a never-harvested copy starts
     INITIAL_DAYS back). Skipped (returns None) if the last harvest is under `min_age` old (unless `force`), or another
-    process or thread is harvesting right now. Each harvest repeats the last day, since a day's records can
-    arrive after we read it; storing is idempotent."""
+    process or thread is harvesting right now. Each harvest repeats the last day, and the first of a UTC day goes
+    back HARVEST_REPEAT_DAYS, since a day's records can arrive after we read it; storing is idempotent."""
     if not _harvest_lock.acquire(blocking=False):
         return None
     try:
@@ -280,8 +311,12 @@ def harvest_new(progress: Callable[[str], None] = None, force: bool = False,
             if not force and last_at and now - last_at < min_age:
                 return None
             today = now.date()
-            start = date.fromisoformat(st["harvested_through"]) if st.get("harvested_through") \
-                else today - timedelta(days=INITIAL_DAYS)
+            if st.get("harvested_through"):
+                start = date.fromisoformat(st["harvested_through"])
+                if not last_at or last_at.date() < today:  # first of the day; the later ones stay quick
+                    start = min(start, today - timedelta(days=HARVEST_REPEAT_DAYS))
+            else:
+                start = today - timedelta(days=INITIAL_DAYS)
             n = harvest(start, progress=progress)
             with connect() as conn:
                 _set_state(conn, "harvested_through", today.isoformat())

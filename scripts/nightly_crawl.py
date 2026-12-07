@@ -226,6 +226,42 @@ def nightly_crawl():
         _nightly_crawl()
 
 
+def _check_arxiv_lag():
+    """If arXiv's OAI feed is days behind, the copy misses those papers and crawls can't find them: log an ERROR
+    every run and email ADMIN_EMAIL once a day (app/arxiv_oai.py, LAG_ALERT_WEEKDAYS)."""
+    today = datetime.now(timezone.utc).date()
+    missing = arxiv_oai.announcement_days_missing(today)
+    if missing is None or missing < arxiv_oai.LAG_ALERT_WEEKDAYS:
+        return
+    newest = arxiv_oai.state()["newest_datestamp"]
+    days_back = int(os.environ.get("CRAWL_DAYS_BACK", "5"))
+    _log.error("[nightly] arXiv copy: newest record is from %s, %d announcement day(s) missing", newest, missing)
+    admin = os.environ.get("ADMIN_EMAIL", "").strip()
+    if not admin:
+        _log.warning("[nightly] arXiv copy: ADMIN_EMAIL not set, no alert email")
+        return
+    if not arxiv_oai.lag_alert_due(today):
+        return
+    send_notification(
+        subject=f"[Paper Agent] arXiv's feed is {missing} announcement days behind",
+        message="",
+        project_emails=admin,
+        important=True,
+        content_html=(
+            f'<p style="margin:0 0 10px 0;">The newest record in the local arXiv copy is from <b>{newest}</b>: '
+            f"arXiv's OAI-PMH feed has listed nothing for {missing} announcement day(s) since. Papers arXiv "
+            f"announced since then are not in the copy, so the nightly crawls don't find them.</p>"
+            f'<p style="margin:0 0 10px 0;">Crawls search {days_back} days back, and each night\'s first harvest '
+            f"goes back {arxiv_oai.HARVEST_REPEAT_DAYS} days, so papers the feed lists late are still found if it "
+            f"catches up within a few days. Papers submitted before "
+            f"{(today - timedelta(days=days_back)).isoformat()} are already out of the crawl window.</p>"
+            f'<p style="margin:0;">Check whether arXiv is on its holiday schedule; otherwise run '
+            f"<code>scripts/arxiv_harvest.py --since {newest}</code> once the feed has them. This email comes at "
+            f"most once a day.</p>"
+        ),
+    )
+
+
 def _nightly_crawl():
     _setup_crawl_log()
     app = create_app()
@@ -254,6 +290,7 @@ def _nightly_crawl():
                       "another harvest is running, using the copy as it is")
         except Exception as e:  # the crawls then search the copy as it is (each searches 5 days back)
             _log.error("[nightly] arXiv copy: harvest failed: %s", e)
+        _check_arxiv_lag()
 
         retry_queue: list = []
         for idx, project in enumerate(projects, 1):
