@@ -27,3 +27,13 @@ def test_older_entries_go_under_also_new_and_one_link_spans_all():
 def test_latest_only_has_no_also_new():
     _, body = sc.render(sc.entries()[:1], "https://site")
     assert "Also new" not in body
+
+
+def test_a_screenshot_goes_under_the_newest_points_at_half_its_pixel_width(tmp_path):
+    from PIL import Image
+    shot = tmp_path / "shot.png"
+    Image.new("RGB", (768, 400), "white").save(shot)
+    es = [(date(2026, 12, 8), ["new switch"], "https://github.com/x/y/compare/aaa...bbb")]
+    _, body = sc.render(es, "https://site", str(shot))
+    assert body.index("new switch") < body.index('<img src="data:image/png;base64,') < body.index("Open the app")
+    assert 'width="384"' in body

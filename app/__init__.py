@@ -209,6 +209,9 @@ def create_app():
             # How often each address gets crawl emails (app/weekly.py, 2026-12-03)
             "ALTER TABLE projects ADD COLUMN email_prefs TEXT",
             "ALTER TABLE projects ADD COLUMN weekly_sent_at DATETIME",
+            "ALTER TABLE papers ADD COLUMN scholar_venue TEXT",
+            "ALTER TABLE papers ADD COLUMN scholar_venue_short TEXT",
+            "ALTER TABLE papers ADD COLUMN scholar_venue_at DATETIME",
         ]
         for _sql in _migrations:
             try:
@@ -270,6 +273,9 @@ def create_app():
     app.jinja_env.globals["enrich_step"] = enrich_step
     from app.connections import card_connections
     app.jinja_env.globals["card_connections"] = card_connections
+    from app import venues
+    app.jinja_env.globals["venue_info"] = venues.info  # badge in the title list, Venue on the card
+    app.jinja_env.globals["preprint_tip"] = venues.PREPRINT_TIP
     from app import chat
     chat.init_app(app)
     from app import members as _members, versions as _versions

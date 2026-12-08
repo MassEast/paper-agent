@@ -13,7 +13,8 @@ def _offline_backfill(citation_side_effect):
     with patch("app.crawl._ArxivLockCtx"), patch("app.crawl.time.sleep"), \
             patch("app.crawl.arxiv.Client") as mock_arxiv_client, \
             patch("app.crawl.extract_paper_info_from_url", return_value={"pdf_url": None}), \
-            patch("app.crawl.get_citation_counts", side_effect=citation_side_effect) as mock_count:
+            patch("app.crawl.get_scholar_records",
+                  side_effect=lambda refs: {r: {"citationCount": c} for r, c in citation_side_effect(refs).items()}) as mock_count:
         mock_arxiv_client.return_value.results.return_value = []
         yield mock_count
 

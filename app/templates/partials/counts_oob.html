@@ -1,5 +1,6 @@
 {# Header counts after a card moved between sections (sent out of band next to the moved card's removal). #}
-<span id="new-count" class="paper-tab-count" hx-swap-oob="true">{{ s.new|length }}</span>
+<span id="new-count" class="paper-tab-count" hx-swap-oob="true">{{ s.new_total }}</span>
 <span id="col-count" class="paper-tab-count" hx-swap-oob="true">{{ s.col_total }}</span>
-<span id="trash-count" class="paper-tab-count" hx-swap-oob="true">{{ s.trash|length }}</span>
+<span id="trash-count" class="paper-tab-count" hx-swap-oob="true">{{ s.trash_total }}</span>
 {% with oob=True %}{% include "partials/_tag_pills.html" %}{% endwith %}
+{% with oob=True %}{% include "partials/_venue_switch.html" %}{% endwith %}

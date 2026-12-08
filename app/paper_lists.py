@@ -13,7 +13,9 @@ sends it with every htmx request; list_state() reads it back. Defaults match the
 import re
 from datetime import datetime
 
-from app import members
+from flask import has_request_context, request
+
+from app import members, venues
 from app.models import Paper, ProjectPaper
 
 PAGE_SIZE = 10
@@ -37,9 +39,16 @@ def list_state(values) -> dict:
         "col_group": values.get("col_group") == "1",
         "col_tags": [t for t in (values.get("col_tags") or "").split(",") if t in TAGS],
         "search": (values.get("search") or "").strip(),
+        # All / Peer-reviewed / Preprints (app/venues.py), one choice for all three tabs, kept per browser in a cookie
+        "venue": _venue_filter(values),
         # A paper opened from a link (?paper=<arXiv id or Paper.id>, Paper.by_ref): shown first in whichever section
         "focus": _focus(values.get("paper")),
     }
+
+
+def _venue_filter(values):
+    v = values.get("venue") or (request.cookies.get("venue_filter") if has_request_context() else None)
+    return v if v in venues.FILTERS else "all"
 
 
 def _focus(ref):
@@ -117,12 +126,22 @@ def sections(project, state) -> dict:
     for pp in query.all():
         lists[members.section_for(pp, me)].append(pp)
     new, col, trash = lists["new"], lists["col"], lists["trash"]
+    new_total, trash_total = len(new), len(trash)
 
     tags = {pp.id: members.tags_for(pp, me) for pp in col}
     tag_counts = {t: sum(t in tags[pp.id] for pp in col) for t in TAGS}
     col_total = len(col)
     if state["col_tags"]:
         col = [pp for pp in col if any(t in tags[pp.id] for t in state["col_tags"])]
+    # The switch's numbers count what each tab would show (search and tag filter applied), then it filters
+    kinds = {pp.id: venues.info(pp.paper)["kind"] for pp in new + col + trash}
+    venue_counts = {name: {"all": len(lst), "pre": sum(kinds[pp.id] == "pre" for pp in lst)}
+                    for name, lst in (("new", new), ("col", col), ("trash", trash))}
+    for c in venue_counts.values():
+        c["peer"] = c["all"] - c["pre"]
+    if state.get("venue", "all") != "all":
+        keep = lambda pp: (kinds[pp.id] == "pre") == (state["venue"] == "pre")
+        new, col, trash = [pp for pp in new if keep(pp)], [pp for pp in col if keep(pp)], [pp for pp in trash if keep(pp)]
     col = _date_sort(col, state["col_by"], state["col_dir"])
     if state["col_group"]:
         col = sorted(col, key=lambda pp: _tag_group(tags[pp.id]))  # stable: date order kept inside each group
@@ -136,7 +155,10 @@ def sections(project, state) -> dict:
         "col": col,
         "trash": trash,
         "col_total": col_total,
+        "new_total": new_total,
+        "trash_total": trash_total,
         "tag_counts": tag_counts,
+        "venue_counts": venue_counts,
     }
 
 

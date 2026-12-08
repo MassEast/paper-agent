@@ -23,6 +23,8 @@
     <div id="trash-papers-list" class="new-carousel">
         {% with section='trash', papers=s.trash, offset=0 %}{% include "partials/paper_page.html" %}{% endwith %}
     </div>
+    {% elif s.trash_total %}
+    <p class="tab-empty">No {{ 'peer-reviewed papers' if state.venue == 'peer' else 'preprints' }} in Trash. <button type="button" class="venue-clear" onclick="setVenueFilter('all')">Show all</button></p>
     {% else %}
     <p class="tab-empty">Trash is empty. Papers you trash stay here on purpose: a crawl never adds a paper that is already in this project, so keeping them here is what stops the same papers from coming back as New Papers.</p>
     {% endif %}

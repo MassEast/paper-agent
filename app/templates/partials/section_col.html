@@ -29,8 +29,9 @@
     </div>
     {% elif s.col_total %}
     <div id="curated-list-filter-empty" style="text-align: center; padding: 16px 0; color: var(--ink-4); font-size: 0.875rem;">
-        No papers match the selected tag filter(s).
-        <button type="button" onclick="clearTagFilter()" style="background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: 0.875rem;">Clear filter</button>
+        {% if state.venue != 'all' %}No {{ 'peer-reviewed papers' if state.venue == 'peer' else 'preprints' }} in Collection{% if state.col_tags %} with these tags{% endif %}. <button type="button" class="venue-clear" onclick="setVenueFilter('all')">Show all</button>
+        {% else %}No papers match the selected tag filter(s).
+        <button type="button" onclick="clearTagFilter()" style="background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: 0.875rem;">Clear filter</button>{% endif %}
     </div>
     {% else %}
     <div class="text-center py-8" style="color: var(--ink-4);">

@@ -2674,16 +2674,19 @@ def _fetch_citations(paper_ref: str) -> Optional[int]:
 SCHOLAR_BATCH_SIZE = 500  # the most ids /paper/batch takes in one request
 
 
-def get_citation_counts(refs: list[str]) -> dict[str, int]:
-    """Citation counts for many papers ("arXiv:<id>", "DOI:<doi>" or Semantic Scholar ids) in one /paper/batch
-    request per SCHOLAR_BATCH_SIZE. Papers Semantic Scholar doesn't know, and every paper of a batch it kept
-    refusing, are left out."""
-    counts: dict[str, int] = {}
+SCHOLAR_RECORD_FIELDS = "citationCount,venue,journal,publicationVenue"  # venue for app/venues.py, same request
+
+
+def get_scholar_records(refs: list[str]) -> dict[str, dict]:
+    """Semantic Scholar records (citation count and venue) for many papers ("arXiv:<id>", "DOI:<doi>" or Semantic
+    Scholar ids) in one /paper/batch request per SCHOLAR_BATCH_SIZE. Papers Semantic Scholar doesn't know, and every
+    paper of a batch it kept refusing, are left out."""
+    records: dict[str, dict] = {}
     for i in range(0, len(refs), SCHOLAR_BATCH_SIZE):
         chunk = refs[i:i + SCHOLAR_BATCH_SIZE]
         try:
             r = _scholar_call("POST", "https://api.semanticscholar.org/graph/v1/paper/batch", timeout=60.0,
-                              params={"fields": "citationCount"}, json={"ids": chunk})
+                              params={"fields": SCHOLAR_RECORD_FIELDS}, json={"ids": chunk})
         except httpx.HTTPError as e:
             _log.warning("[Scholar] citation batch failed: %s", e)
             continue
@@ -2692,8 +2695,17 @@ def get_citation_counts(refs: list[str]) -> dict[str, int]:
             continue
         for ref, item in zip(chunk, r.json()):  # one entry per id, in order; None for an unknown paper
             if item is not None:
-                counts[ref] = item.get("citationCount") or 0
-    return counts
+                records[ref] = item
+    return records
+
+
+def apply_scholar_venue(paper, items: list[dict], now) -> None:
+    """Store the venue Semantic Scholar names in any of a paper's records (an arXiv paper has two, by arXiv id and
+    by arXiv DOI). Called only when Scholar answered for the paper, so a venue it dropped is cleared too."""
+    from app import venues
+    found = [v for v in (venues.from_scholar(item) for item in items) if v[0]]
+    paper.scholar_venue, paper.scholar_venue_short = found[0] if found else (None, None)
+    paper.scholar_venue_at = now
 
 
 def get_citation_count(arxiv_id: str) -> Optional[int]:
@@ -4049,18 +4061,22 @@ def backfill_missing_paper_metadata() -> int:
     ).order_by(Paper.citation_attempted_at.asc()).limit(SCHOLAR_BATCH_SIZE).all()  # SQLite sorts NULL first
 
     if needs_citation:
-        counts = get_citation_counts([f"arXiv:{base_arxiv_id(p.arxiv_id)}" for p in needs_citation])
+        records = get_scholar_records([f"arXiv:{base_arxiv_id(p.arxiv_id)}" for p in needs_citation])
+        counts = {ref: item.get("citationCount") or 0 for ref, item in records.items()}
         # 0 or unknown: Semantic Scholar may keep the citations on a second record under the arXiv DOI
         # (split_scholar_records), so ask that one too and keep the larger count
-        doi_counts = get_citation_counts([_arxiv_doi_ref(p.arxiv_id) for p in needs_citation
-                                          if p.is_arxiv and not counts.get(f"arXiv:{base_arxiv_id(p.arxiv_id)}")])
+        doi_records = get_scholar_records([_arxiv_doi_ref(p.arxiv_id) for p in needs_citation
+                                           if p.is_arxiv and not counts.get(f"arXiv:{base_arxiv_id(p.arxiv_id)}")])
+        doi_counts = {ref: item.get("citationCount") or 0 for ref, item in doi_records.items()}
         now = datetime.utcnow()
         for paper in needs_citation if counts or doi_counts else []:  # no answer at all: try them all again next run
             paper.citation_attempted_at = now
-            found = [c for c in (counts.get(f"arXiv:{base_arxiv_id(paper.arxiv_id)}"),
-                                 doi_counts.get(_arxiv_doi_ref(paper.arxiv_id))) if c is not None]
-            if not found:
+            items = [r for r in (records.get(f"arXiv:{base_arxiv_id(paper.arxiv_id)}"),
+                                 doi_records.get(_arxiv_doi_ref(paper.arxiv_id))) if r is not None]
+            if not items:
                 continue
+            apply_scholar_venue(paper, items, now)
+            found = [item.get("citationCount") or 0 for item in items]
             count = max(found)
             if not paper.citation_manual or count >= paper.citation_count:
                 paper.citation_count = count

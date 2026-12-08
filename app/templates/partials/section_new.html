@@ -26,6 +26,10 @@
 </div>
 {% else %}
 <div id="new-section" {% if oob %}hx-swap-oob="true"{% endif %}>
+    {% if s.new_total %}
+    <p class="tab-empty">No {{ 'peer-reviewed papers' if state.venue == 'peer' else 'preprints' }} in New Papers. <button type="button" class="venue-clear" onclick="setVenueFilter('all')">Show all</button></p>
+    {% else %}
     <p class="tab-empty">No new papers{% if person(project) %} for {{ person(project).name }}{% endif %}. The nightly crawl and Find papers put new ones here.</p>
+    {% endif %}
 </div>
 {% endif %}

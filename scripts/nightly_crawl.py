@@ -27,7 +27,7 @@ from app import create_app, db
 from app.models import CrawlLog, Project, Paper, ProjectPaper
 from app.utils import nightly_marker
 from app import arxiv_oai
-from app.crawl import run_crawl, refresh_from_full_text, send_carry_notification, _search_warning, backfill_missing_paper_metadata, get_citation_counts, _arxiv_doi_ref, send_notification
+from app.crawl import run_crawl, refresh_from_full_text, send_carry_notification, _search_warning, backfill_missing_paper_metadata, get_scholar_records, apply_scholar_venue, _arxiv_doi_ref, send_notification
 from app.utils import base_arxiv_id
 from app import activity, weekly
 
@@ -62,23 +62,28 @@ def _citation_refs(paper) -> list[str]:
 
 def _refresh_citations():
     """Update citation counts, older than 30 days, of every paper in New Papers or Collection of any project (not
-    only Collection since 2026-11-27: the lists sort by citations), in /paper/batch requests."""
+    only Collection since 2026-11-27: the lists sort by citations), in /paper/batch requests. The same request
+    brings Semantic Scholar's venue (app/venues.py, since 2026-12-08), so a preprint published later moves to
+    Peer-reviewed within a month; papers never asked for it yet are taken too."""
     cutoff = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=30)
     live_ids = {row[0] for row in db.session.query(ProjectPaper.paper_id).filter(
         ProjectPaper.trashed_at.is_(None)).distinct().all()}
     papers = [p for p in Paper.query.filter(
         Paper.id.in_(live_ids),
-        db.or_(Paper.citation_fetched_at.is_(None), Paper.citation_fetched_at < cutoff),
+        db.or_(Paper.citation_fetched_at.is_(None), Paper.citation_fetched_at < cutoff,
+               Paper.scholar_venue_at.is_(None)),
     ).all() if _citation_refs(p)]
-    _log.info("[nightly] citation refresh: %d paper(s) due (stale > 30 days)", len(papers))
-    counts = get_citation_counts([ref for p in papers for ref in _citation_refs(p)])
+    _log.info("[nightly] citation refresh: %d paper(s) due (stale > 30 days or venue never asked)", len(papers))
+    records = get_scholar_records([ref for p in papers for ref in _citation_refs(p)])
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    updated = 0
+    updated = venues_found = 0
     for paper in papers:
-        found = [counts[ref] for ref in _citation_refs(paper) if ref in counts]
-        if not found:
+        items = [records[ref] for ref in _citation_refs(paper) if ref in records]
+        if not items:
             continue
-        count = max(found)
+        apply_scholar_venue(paper, items, now)
+        venues_found += paper.scholar_venue is not None
+        count = max(item.get("citationCount") or 0 for item in items)
         if paper.citation_manual and count < paper.citation_count:
             _log.info("[nightly] citation refresh: keeping manual override for %s (%d > %d from Scholar)",
                       paper.arxiv_id, paper.citation_count, count)
@@ -88,7 +93,8 @@ def _refresh_citations():
         paper.citation_fetched_at = now
         updated += 1
     db.session.commit()
-    _log.info("[nightly] citation refresh: %d/%d updated", updated, len(papers))
+    _log.info("[nightly] citation refresh: %d/%d updated, %d with a venue on Semantic Scholar",
+              updated, len(papers), venues_found)
     return updated
 
 

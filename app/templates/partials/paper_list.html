@@ -4,9 +4,10 @@
    #paper-list[data-tab], set by showPaperTab below. When this list is re-rendered (search, crawl, re-screen)
    the tab counts come along out of band. #}
 {% if request.headers.get('HX-Request') %}
-<span id="new-count" class="paper-tab-count" hx-swap-oob="true">{{ s.new|length }}</span>
+<span id="new-count" class="paper-tab-count" hx-swap-oob="true">{{ s.new_total }}</span>
 <span id="col-count" class="paper-tab-count" hx-swap-oob="true">{{ s.col_total }}</span>
-<span id="trash-count" class="paper-tab-count" hx-swap-oob="true">{{ s.trash|length }}</span>
+<span id="trash-count" class="paper-tab-count" hx-swap-oob="true">{{ s.trash_total }}</span>
+{% with oob=True %}{% include "partials/_venue_switch.html" %}{% endwith %}
 {% endif %}
 <div class="paper-sections" data-slug="{{ project.slug }}">
     {% with oob=False %}
@@ -23,6 +24,7 @@ window._paperSort = window._paperSort || {
     col: { by: '{{ state.col_by }}', dir: '{{ state.col_dir }}', grouped: {{ 'true' if state.col_group else 'false' }} },
 };
 window._paperFilter = window._paperFilter || {{ state.col_tags | tojson }};
+window._venueFilter = window._venueFilter || '{{ state.venue }}';  // All / Peer-reviewed / Preprints
 window._paperSlug = '{{ project.slug }}';
 
 // Which tab shows: the one asked for, else the last one this browser used in this project, else New Papers
@@ -40,7 +42,7 @@ function showPaperTab(tab) {
 }
 showPaperTab(window._paperTabWanted
     || (function () { try { return sessionStorage.getItem('paper-tab:' + window._paperSlug); } catch (e) { return null; } })()
-    || ({{ s.new|length }} ? 'new' : 'col'));
+    || ({{ s.new_total }} ? 'new' : 'col'));
 window._paperTabWanted = null;
 
 if (!window._paperStateHooked) {
@@ -51,6 +53,7 @@ if (!window._paperStateHooked) {
         p.new_by = s.new.by; p.new_dir = s.new.dir;
         p.col_by = s.col.by; p.col_dir = s.col.dir; p.col_group = s.col.grouped ? '1' : '';
         p.col_tags = (window._paperFilter || []).join(',');
+        p.venue = window._venueFilter || 'all';
         if (window._paperFocus) p.paper = window._paperFocus;  // keeps the paper from the email first in its list
         var search = document.querySelector('input[name="search"]');
         if (search && p.search === undefined) p.search = search.value;
@@ -80,6 +83,14 @@ function toggleTagFilter(tag) {
     var arr = window._paperFilter, idx = arr.indexOf(tag);
     if (idx === -1) arr.push(tag); else arr.splice(idx, 1);
     _reloadSection('col');
+}
+
+// All / Peer-reviewed / Preprints: one choice for all three tabs, kept per browser (a cookie, so the first page
+// load already comes filtered), and the whole list is drawn again.
+function setVenueFilter(v) {
+    window._venueFilter = v;
+    document.cookie = 'venue_filter=' + v + '; path=/; max-age=31536000; SameSite=Lax';
+    htmx.ajax('GET', '/projects/' + window._paperSlug + '/papers', { target: '#paper-list', swap: 'innerHTML' });
 }
 
 function clearTagFilter() {

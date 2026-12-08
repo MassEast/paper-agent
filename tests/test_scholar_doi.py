@@ -243,12 +243,13 @@ def test_the_monthly_citation_refresh_covers_new_papers_hand_added_arxiv_papers_
         new.manual_tag = None
         trashed = _link(proj, "2401.77779", "In Trash", citation_count=2, citation_fetched_at=old)
         trashed.trashed_at = fresh
-        recent = _link(proj, "2401.77780", "Checked last week", citation_count=2, citation_fetched_at=fresh)
+        recent = _link(proj, "2401.77780", "Checked last week", citation_count=2, citation_fetched_at=fresh,
+                       scholar_venue_at=fresh)
         db.session.commit()
         answer = {"arXiv:2401.77777": 5, "DOI:10.48550/arXiv.2401.77777": 3, "DOI:10.3389/x": 9,
                   "DOI:10.48550/arXiv.2401.77778": 11}
-        with patch.object(nightly_crawl, "get_citation_counts",
-                          side_effect=lambda refs: {r: answer[r] for r in refs if r in answer}) as batch:
+        with patch.object(nightly_crawl, "get_scholar_records",
+                          side_effect=lambda refs: {r: {"citationCount": answer[r]} for r in refs if r in answer}) as batch:
             assert nightly_crawl._refresh_citations() == 3
         assert batch.call_count == 1
         asked = set(batch.call_args[0][0])

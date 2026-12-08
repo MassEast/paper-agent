@@ -144,11 +144,11 @@ def test_the_sidebar_lists_what_we_know_about_the_paper(c, card):
     facts = _facts(_card(html, "2611.10005"))
     assert list(facts) == ["Published", "Version", "Venue", "Length", "Citations", "From", "Added"]
     assert facts["Published"] == "Nov 3, 2026" and facts["Version"] == "v2, Nov 10, 2026"
-    assert facts["Venue"] == "ICLR 2026" and facts["Length"] == "9 pages" and facts["From"] == "Stanford University, MIT"
+    assert facts["Venue"] == "ICLR 2026 · from the paper" and facts["Length"] == "9 pages" and facts["From"] == "Stanford University, MIT"
     assert facts["Citations"].startswith("4 citations (as of Nov 2026)")
     assert facts["Added"].startswith("Added ")
     few = _facts(_card(html, "2611.10006"))
-    assert few["Version"] == "v1" and "Venue" not in few and "Length" not in few and "From" not in few
+    assert few["Version"] == "v1" and few["Venue"].startswith("Preprint · no venue found yet") and "Length" not in few and "From" not in few
 
 
 def test_figure_1_is_shown_in_the_sidebar_and_opens_the_lightbox(c, card):

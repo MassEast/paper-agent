@@ -155,6 +155,20 @@
         .inbox-tag-important { background-color: var(--tag-important-bg); color: var(--tag-important-ink); }
         .inbox-tag-to_read { background-color: var(--tag-read-bg); color: var(--tag-read-ink); }
         .inbox-tag-to_discuss { background-color: var(--tag-discuss-bg); color: var(--tag-discuss-ink); }
+        .inbox-venue { align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+            font-size: 0.66rem; font-weight: 600; padding: 0 7px; border-radius: 9999px; cursor: help; }
+        .inbox-venue-peer { background-color: var(--success-bg); color: var(--success-ink); }
+        .inbox-venue-workshop { background-color: var(--paper-3); color: var(--success-ink); border: 1px solid var(--success-bg); }
+        .inbox-venue-pre { background-color: var(--paper-3); color: var(--ink-4); }
+        .venue-switch { display: flex; border: 1px solid var(--border-default); border-radius: var(--radius-md); overflow: hidden; margin-bottom: 10px; }
+        .venue-switch button { flex: 1; padding: 6px 4px; font-size: 0.74rem; font-weight: 600; color: var(--ink-3); background: transparent; border: none; cursor: pointer; }
+        .venue-switch button + button { border-left: 1px solid var(--border-default); }
+        .venue-switch button.is-on { background-color: var(--accent-soft-bg); color: var(--accent-hover); }
+        .venue-switch-n { font-weight: 500; color: var(--ink-4); margin-left: 4px; display: none; }
+        body[data-tab="new"] .venue-switch-n[data-sec="new"], body[data-tab="col"] .venue-switch-n[data-sec="col"],
+        body[data-tab="trash"] .venue-switch-n[data-sec="trash"] { display: inline; }
+        .venue-src { color: var(--ink-4); font-size: 0.68rem; }
+        .venue-clear { background: none; border: none; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: inherit; padding: 0; }
         .inbox-more, .inbox-empty { padding: 14px 12px; font-size: 0.75rem; color: var(--ink-4); text-align: center; }
         .inbox-more { display: block; width: 100%; border: none; background: none; cursor: pointer; }
         .inbox-more:hover { color: var(--accent); }

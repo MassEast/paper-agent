@@ -68,12 +68,13 @@ def test_citation_fetch_pauses_after_repeated_429s():
     crawl._citation_paused_until = 0.0
 
 
-def test_citation_counts_come_from_one_batch_request():
+def test_scholar_records_come_from_one_batch_request():
     refs = ["arXiv:2601.00001", "DOI:10.1101/2025.01.01.000001", "arXiv:2601.00002"]
     client = _client_returning([_resp(429), _resp(200, [{"citationCount": 5}, None, {"citationCount": None}])])
     with _patched(client), patch.object(crawl, "_ScholarLockCtx", MagicMock()), patch.object(crawl.time, "sleep"):
-        counts = crawl.get_citation_counts(refs)
-    assert counts == {"arXiv:2601.00001": 5, "arXiv:2601.00002": 0}  # the unknown DOI is left out
+        records = crawl.get_scholar_records(refs)
+    assert records == {"arXiv:2601.00001": {"citationCount": 5}, "arXiv:2601.00002": {"citationCount": None}}  # unknown DOI left out
+    assert client.request.call_args.kwargs["params"] == {"fields": crawl.SCHOLAR_RECORD_FIELDS}
     method, url = client.request.call_args.args
     assert (method, url.rsplit("/", 1)[1]) == ("POST", "batch")
     assert client.request.call_args.kwargs["json"] == {"ids": refs}

@@ -105,6 +105,10 @@ class Paper(db.Model):
     arxiv_updated = db.Column(db.Date)
     arxiv_comment = db.Column(db.Text)
     journal_ref = db.Column(db.Text)
+    # Semantic Scholar's venue or journal (app/venues.py), asked with the monthly citation refresh; None: none known
+    scholar_venue = db.Column(db.Text)
+    scholar_venue_short = db.Column(db.Text)  # its short form when Scholar has one ("ICLR")
+    scholar_venue_at = db.Column(db.DateTime)  # when Semantic Scholar last answered for this paper
     arxiv_meta_at = db.Column(db.DateTime)
     # The paper's references from Semantic Scholar (PaperReference), for the card's "also cites"
     references_fetched_at = db.Column(db.DateTime)

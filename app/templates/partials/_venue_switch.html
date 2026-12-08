@@ -1,0 +1,11 @@
+{# All / Peer-reviewed / Preprints (app/venues.py): one choice for all three tabs, the numbers are the open tab's
+   (body[data-tab] shows that tab's spans). Expects: s, state; oob for an out-of-band swap. #}
+<div id="venue-switch" class="venue-switch" role="radiogroup" aria-label="Peer review" {% if oob %}hx-swap-oob="true"{% endif %}>
+    {% for key, label in [('all', 'All'), ('peer', 'Peer-reviewed'), ('pre', 'Preprints')] %}
+    <button type="button" role="radio" aria-checked="{{ 'true' if state.venue == key else 'false' }}"
+        class="focus-ring{% if state.venue == key %} is-on{% endif %}" onclick="setVenueFilter('{{ key }}')"
+        data-tip="{% if key == 'peer' %}Papers with a venue: accepted or published, workshops included (they keep their own badge){% elif key == 'pre' %}{{ preprint_tip }}{% else %}Every paper, preprint or not{% endif %}">
+        {{ label }}{% for sec in ('new', 'col', 'trash') %}<span class="venue-switch-n" data-sec="{{ sec }}">{{ s.venue_counts[sec][key] }}</span>{% endfor %}
+    </button>
+    {% endfor %}
+</div>

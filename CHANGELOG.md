@@ -3,6 +3,10 @@
 Changes people using the app will notice, newest first. `scripts/send_changelog.py` emails the latest entry
 (or all entries since a date). Each entry ends with a link to the code changes on GitHub.
 
+## 2026-12-08
+
+- More and more slop papers appear as preprints. To help you focus better on peer-reviewed work (if that even counts more... let's assume so for now), there is a new switch above the paper list (see screenshot below). Also, every paper in the list shows its venue (e.g. "ICLR 2026", or "Workshop · …" for workshop papers) or "Preprint" as badges. A preprint that gets accepted later moves over by itself within a month at most (hover "Preprints" filter button to get to know more about this process).
+
 ## 2026-12-03
 
 - Choose how often you get emails, per project: every night the crawl found papers (as until now), a weekly summary on Mondays with the three picks of the week, or none. Open the project, then Settings → Notifications, and pick Nightly, Weekly or Off next to your address.

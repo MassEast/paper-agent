@@ -164,14 +164,14 @@
         <div class="inbox-side">
             <div class="paper-tabs" role="tablist" aria-label="Paper lists">
                 <button type="button" role="tab" class="paper-tab focus-ring" data-tab="new" style="--tab-color: var(--accent);" onclick="showPaperTab('new')">
-                    New <span id="new-count" class="paper-tab-count">{{ s.new|length }}</span>
+                    New <span id="new-count" class="paper-tab-count">{{ s.new_total }}</span>
                     {% if me %}<span class="paper-tab-who" style="--who: {{ me.color }};" data-tip="Your own New Papers, {{ me.name }}" aria-label="for {{ me.name }}"></span>{% endif %}
                 </button>
                 <button type="button" role="tab" class="paper-tab focus-ring" data-tab="col" style="--tab-color: var(--success);" onclick="showPaperTab('col')">
                     Collection <span id="col-count" class="paper-tab-count">{{ s.col_total }}</span>
                 </button>
                 <button type="button" role="tab" class="paper-tab focus-ring" data-tab="trash" style="--tab-color: var(--error);" onclick="showPaperTab('trash')">
-                    Trash <span id="trash-count" class="paper-tab-count">{{ s.trash|length }}</span>
+                    Trash <span id="trash-count" class="paper-tab-count">{{ s.trash_total }}</span>
                 </button>
             </div>
             <div class="inbox-search">
@@ -184,6 +184,7 @@
                     CSV
                 </a>
             </div>
+            {% with oob=False, state=state %}{% include "partials/_venue_switch.html" %}{% endwith %}
             <div id="inbox-tools"></div>
             <div id="inbox-list" role="listbox" aria-label="Papers"></div>
         </div>
@@ -1657,6 +1658,11 @@
                 }
                 if (card.dataset.newVersion) {  // a new arXiv version this person hasn't marked seen
                     const v = el('span', 'inbox-version', '● New version: v' + card.dataset.newVersion);
+                    item.appendChild(v);
+                }
+                if (card.dataset.venue) {  // venue badge (app/venues.py); hover says where it came from
+                    const v = el('span', 'inbox-venue inbox-venue-' + card.dataset.venueKind, card.dataset.venue);
+                    v.title = card.dataset.venueTip;
                     item.appendChild(v);
                 }
                 const tags = (card.dataset.tags || '').split(',').filter(Boolean);

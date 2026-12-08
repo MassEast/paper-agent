@@ -12,6 +12,8 @@
     data-pub-date="{{ pp.paper.published_date.isoformat() if pp.paper.published_date else '' }}"
     data-tags="{{ _mytags | join(',') }}"
     data-title="{{ pp.paper.title }}"
+    {% set _venue = venue_info(pp.paper) %}
+    data-venue="{{ _venue.label }}" data-venue-kind="{{ _venue.kind }}" data-venue-tip="{{ _venue.tip }}"
     data-why="{{ (pp.relevance_reason or (pp.paper.summary.summary_text if pp.paper.summary else '') or '') | truncate(160) }}"
     {% if show_restore %}data-trashed="{{ pp.trashed_at | berlin_time('%b %d') if pp.trashed_at else '' }}{% if pp.trashed_reason %}, {{ pp.trashed_reason }}{% endif %}"{% endif %}
     {% set _newv = version_unseen(pp) %}
@@ -272,10 +274,12 @@
             {% if pp.paper.arxiv_version %}
             <dt>Version</dt><dd data-tip="The latest version on arXiv{% if pp.paper.arxiv_version > 1 %}: the authors revised the paper{% endif %}">v{{ pp.paper.arxiv_version }}{% if pp.paper.arxiv_version > 1 and pp.paper.arxiv_updated %}, {{ pp.paper.arxiv_updated.strftime('%b %-d, %Y') }}{% endif %}</dd>
             {% endif %}
-            {% if pp.paper.venue %}
-            <dt>Venue</dt><dd data-tip="Where the paper says it was accepted or published{% if pp.paper.arxiv_comment %} (arXiv comment: {{ pp.paper.arxiv_comment }}){% endif %}">{{ pp.paper.venue }}</dd>
+            {% if _venue.kind == 'pre' %}
+            <dt>Venue</dt><dd data-tip="{{ preprint_tip }}">Preprint <span class="venue-src">· no venue found yet{% if pp.paper.scholar_venue_at %}, Semantic Scholar checked {{ pp.paper.scholar_venue_at.strftime('%b %-d') }}{% endif %}</span></dd>
+            {% else %}
+            <dt>Venue</dt><dd data-tip="{{ _venue.source }}{% if _venue.source == 'From the paper' %}: where it says it was accepted or published{% if pp.paper.arxiv_comment %} (arXiv comment: {{ pp.paper.arxiv_comment }}){% endif %}{% endif %}">{{ _venue.full }} <span class="venue-src">· {{ _venue.source | replace('From ', 'from ') | replace('Found', 'found') }}</span></dd>
             {% endif %}
-            {% if pp.paper.journal_ref %}
+            {% if pp.paper.journal_ref and pp.paper.venue %}{# else the journal ref is the Venue above #}
             <dt>Journal ref</dt><dd data-tip="The journal reference the authors gave on arXiv">{{ pp.paper.journal_ref }}</dd>
             {% endif %}
             {% if pp.paper.page_count %}
