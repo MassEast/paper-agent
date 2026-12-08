@@ -114,6 +114,9 @@ def test_switch_filters_every_tab_and_counts_the_open_one(c, mixed_project):
 
 
 def test_the_choice_is_kept_in_a_cookie_for_the_next_page_load(c, mixed_project):
+    html = c.get("/projects/venue-proj").get_data(as_text=True)
+    assert len(_cards(html)) == 6  # All without a saved choice
+    assert "'venue_filter=' + v + '; path=/projects/' + window._paperSlug" in html  # saved per project
     c.set_cookie("venue_filter", "pre")
     html = c.get("/projects/venue-proj").get_data(as_text=True)
     assert _cards(html) == ["2690-00003", "2690-00004", "2690-00005"]

@@ -39,7 +39,8 @@ def list_state(values) -> dict:
         "col_group": values.get("col_group") == "1",
         "col_tags": [t for t in (values.get("col_tags") or "").split(",") if t in TAGS],
         "search": (values.get("search") or "").strip(),
-        # All / Peer-reviewed / Preprints (app/venues.py), one choice for all three tabs, kept per browser in a cookie
+        # All / Peer-reviewed / Preprints (app/venues.py), one choice for all three tabs, kept per browser and project
+        # in a cookie (path /projects/<slug>); "all" without one
         "venue": _venue_filter(values),
         # A paper opened from a link (?paper=<arXiv id or Paper.id>, Paper.by_ref): shown first in whichever section
         "focus": _focus(values.get("paper")),

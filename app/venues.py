@@ -25,8 +25,7 @@ _WORKSHOP_RE = re.compile(r"(?i:workshop)|@|\b[A-Z]{3,}W\b")
 
 PREPRINT_TIP = ("No venue found yet. We look in the paper itself, in arXiv's journal reference and in Semantic "
                 "Scholar. arXiv is re-checked weekly (and the paper re-read when a new version comes out), Semantic "
-                "Scholar monthly, so a paper accepted in the last weeks can still show as a preprint. A paper "
-                "published at a venue none of these name stays here too.")
+                "Scholar monthly, so a paper accepted in the last weeks can still show as a preprint.")
 
 
 def from_scholar(item: dict) -> tuple:

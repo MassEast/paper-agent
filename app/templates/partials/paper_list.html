@@ -85,11 +85,12 @@ function toggleTagFilter(tag) {
     _reloadSection('col');
 }
 
-// All / Peer-reviewed / Preprints: one choice for all three tabs, kept per browser (a cookie, so the first page
-// load already comes filtered), and the whole list is drawn again.
+// All / Peer-reviewed / Preprints: one choice for all three tabs, kept per browser and project (a cookie on the
+// project's path, so the first page load already comes filtered), and the whole list is drawn again.
 function setVenueFilter(v) {
     window._venueFilter = v;
-    document.cookie = 'venue_filter=' + v + '; path=/; max-age=31536000; SameSite=Lax';
+    document.cookie = 'venue_filter=' + v + '; path=/projects/' + window._paperSlug + '; max-age=31536000; SameSite=Lax';
+    document.cookie = 'venue_filter=; path=/; max-age=0';  // one for every project, set before 2026-12-08 12:45
     htmx.ajax('GET', '/projects/' + window._paperSlug + '/papers', { target: '#paper-list', swap: 'innerHTML' });
 }
 
