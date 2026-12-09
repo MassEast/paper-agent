@@ -22,7 +22,7 @@ from app.models import ChatMessage, Project, Paper, PaperSummary, ProjectPaper, 
     estimated_cost_eur
 from app.llm import _llm, _llm_json, LLMUnavailableError, MODELS as LLM_MODELS
 import app.prompts as prompts
-from app import arxiv_meta, arxiv_oai, resources, weekly
+from app import arxiv_meta, arxiv_oai, keyword_stats, resources, weekly
 from app.usage import counted, counts, current_tokens
 from app.biorxiv import search_biorxiv, biorxiv_paper_id, fetch_versions as biorxiv_versions, PDF_URL as BIORXIV_PDF_URL
 from app.utils import _ArxivLockCtx, arxiv_queue_depth, _http_client, _is_safe_external_url, USER_AGENT, base_arxiv_id, \
@@ -1501,10 +1501,12 @@ def notify_crawl_complete(
     warning: Optional[str] = None,
     tokens_used: int = 0,
     added_papers: Optional[list] = None,
+    keyword_warning: Optional[str] = None,
 ):
     """Build and send the crawl-complete summary email (stats table + featured paper card).
     tokens_used: what the crawl cost, all passes together (shown with a cost estimate, so people see it).
     added_papers: every Paper this crawl added; the ones besides the featured paper are listed in a table.
+    keyword_warning: keyword_stats.warning_text for keywords that matched too many papers (under the numbers).
     Paper titles link to the paper's card in the project (?paper=<Paper.link_ref>, see paper_lists.focus_status).
 
     Returns the bool from send_notification (True = sent).
@@ -1709,6 +1711,13 @@ def notify_crawl_complete(
         if warning else ""
     )
 
+    keyword_html = (
+        f'<div style="margin: 0 0 16px 0; padding: 10px 14px; background-color: #fffbeb;'
+        f' border: 1px solid #fde68a; border-radius: 8px; font-size: 13px; color: #92400e;">'
+        f'<strong>A keyword brings in a lot:</strong> {html.escape(keyword_warning)}</div>'
+        if keyword_warning else ""
+    )
+
     usage_text = _email_usage_text(tokens_used)
     usage_html = (
         f'<p style="margin: 20px 0 0 0; font-size: 12px; color: #9ca3af;">{html.escape(usage_text)}</p>'
@@ -1721,6 +1730,7 @@ def notify_crawl_complete(
         + date_range_html
         + warning_html
         + stats_html
+        + keyword_html
         + featured_html
         + figure_html
         + others_html
@@ -1747,6 +1757,7 @@ def notify_crawl_complete(
                                           for p in others[:EMAIL_OTHERS_MAX]) + '\n' if others else '')
         + f'View and tag papers: {dashboard_url}'
         + (f'\n\nIncomplete search: {warning}' if warning else '')
+        + (f'\n\nA keyword brings in a lot: {keyword_warning}' if keyword_warning else '')
         + (f'\n\n{usage_text}' if usage_text else '')
     )
 
@@ -2465,12 +2476,8 @@ def get_citing_papers(seeds: list[tuple[str, str]], date_from: date, date_to: da
 
 
 def _matched_keywords(paper: dict, keywords: list[str]) -> list[str]:
-    """Which keywords appear in the title or abstract. The arXiv search sends all keywords as one OR query,
-    so arXiv doesn't say which matched; this is the local guess. arXiv also matches word variants, so it
-    can come back empty for a paper arXiv did find."""
-    norm = lambda t: re.sub(r"\s+", " ", (t or "").lower().replace("-", " "))
-    text = norm(paper.get("title", "") + " " + paper.get("abstract", ""))
-    return [k for k in keywords if norm(k).strip() and norm(k).strip() in text]
+    """Which keywords appear in the title or abstract (one paper; keyword_stats.matched for many)."""
+    return keyword_stats.matched([paper], keywords)[0]
 
 
 def scholar_seed(paper) -> Optional[str]:
@@ -2595,8 +2602,7 @@ def gather_candidates(keywords: list[str], seeds: list[tuple[str, str]], date_fr
     if use_arxiv:
         found = search_arxiv_with_full_papers(keywords, date_from, date_to, warnings=warnings,
                                               failed_keywords=failed_keywords)
-        for p in found:
-            names = _matched_keywords(p, keywords)
+        for p, names in zip(found, keyword_stats.matched(found, keywords)):
             p["found_via"] = [{"via": "keyword", "name": k} for k in names] or [{"via": "keyword"}]
         sources.append(found)
     if use_biorxiv:
@@ -3179,6 +3185,15 @@ def run_crawl(
             if failed_keywords:
                 _log.error("[crawl] arXiv search FAILED for %d/%d keywords: %s",
                            len(failed_keywords), len(keywords), failed_keywords)
+        # How many papers each keyword matched, before the papers already in the project are left out: what
+        # the panel shows under each keyword, and a warning in the email for one that brings in too many
+        broad_keywords = []
+        if use_arxiv and not failed_keywords:
+            kw_counts = keyword_stats.counts(papers_data, keywords)
+            crawl_log.keyword_counts = json.dumps(kw_counts)
+            broad_keywords = keyword_stats.broad(kw_counts, date_from, date_to)
+            for k, n in broad_keywords:
+                _log.warning("[keywords] %r matched %d papers in %s..%s", k, n, date_from, date_to)
         # Subtract papers already linked to this project (any state) — same logic as the count step
         existing_project_ids = {
             base_arxiv_id(pp.paper.arxiv_id)
@@ -3558,6 +3573,8 @@ def run_crawl(
                     if failed_keywords else None,
                     tokens_used=carry.get("tokens", 0) + current_tokens(),
                     added_papers=all_added,
+                    keyword_warning=keyword_stats.warning_text(broad_keywords, date_from, date_to)
+                    if broad_keywords else None,
                 )
 
         _log.info("[crawl] ✓ success: %d added, %d skipped, %d screened in %.1fs",

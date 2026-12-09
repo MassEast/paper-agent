@@ -29,6 +29,8 @@
 <style>
     .kw-remove { padding: 0 6px; border-radius: var(--radius-sm); color: var(--ink-4); background: none; border: none; font-size: 1rem; line-height: 1; }
     .kw-remove:hover { color: var(--error); background-color: var(--error-bg); }
+    .kw-stats { font-size: 0.66rem; color: var(--ink-4); }
+    .kw-stats-broad { color: var(--warning); }
     #crawl-off-banner .crawl-steps { margin-top: 2px; display: flex; flex-direction: column; gap: 2px; }
     #crawl-off-banner .crawl-steps li { display: flex; gap: 8px; }
     #crawl-off-banner .crawl-steps li.done { color: var(--ink-4); }
@@ -601,6 +603,29 @@
                     const savedKeywords = {{ project.saved_keywords_list | tojson }};
                     let uncheckedKeywords = new Set();
                     let currentArxivTaskId = null;
+                    // Numbers under each keyword (app/keyword_stats.py panel); the count step updates matches
+                    const keywordStats = {{ keyword_stats | tojson }};
+                    const keywordWarnPerDay = {{ keyword_warn_per_day }};
+
+                    function keywordStatsLine(kw) {
+                        const st = keywordStats[kw];
+                        if (!st) return null;
+                        const parts = [];
+                        let broad = false;
+                        if (st.matches != null && st.days) {
+                            parts.push(st.matches.toLocaleString('en') + ' in the last ' + st.days + ' day' + (st.days > 1 ? 's' : ''));
+                            broad = st.matches > keywordWarnPerDay * st.days;
+                        }
+                        if (st.added) parts.push(st.added + ' added, ' + st.collected + ' in Collection');
+                        if (!parts.length) return null;
+                        const line = document.createElement('span');
+                        line.className = 'kw-stats' + (broad ? ' kw-stats-broad' : '');
+                        line.textContent = (broad ? '⚠ ' : '') + parts.join(' · ');
+                        line.dataset.tip = (st.matches != null ? 'Papers on arXiv whose title or abstract matched this keyword in the last search (' + st.days + ' days, papers already in the project included). ' : '')
+                            + 'Added: papers in this project this keyword found, as named on their cards (papers found before Dec 9, 2026 were named by the exact words only).'
+                            + (broad ? ' This keyword brings in a lot, and each paper gets screened: consider a more specific phrase.' : '');
+                        return line;
+                    }
 
                     function renderKeywordList(keywords) {
                         const list = document.getElementById('keyword-list');
@@ -620,8 +645,12 @@
                                 setKwDirty();
                             });
                             const span = document.createElement('span');
-                            span.textContent = kw;
-                            span.style.flex = '1';
+                            span.style.cssText = 'flex:1;min-width:0;display:flex;flex-direction:column;';
+                            const name = document.createElement('span');
+                            name.textContent = kw;
+                            span.appendChild(name);
+                            const stats = keywordStatsLine(kw);
+                            if (stats) span.appendChild(stats);
                             const del = document.createElement('button');
                             del.type = 'button';
                             del.className = 'kw-remove';
@@ -828,7 +857,13 @@
                                 .then(data => {
                                     if (data.status === 'done') {
                                         currentArxivTaskId = taskId;
-                                        showCountResult(data.count, data.arxiv_count, data.scholar_count || 0, data.already_known || 0, data.previously_rejected || 0, data.warnings || [], data.citing_count || 0, data.biorxiv_count || 0);
+                                        if (data.keyword_counts && Object.keys(data.keyword_counts).length) {
+                                            Object.entries(data.keyword_counts).forEach(([k, n]) => {
+                                                keywordStats[k] = Object.assign({}, keywordStats[k] || { added: 0, collected: 0 }, { matches: n, days: data.keyword_days });
+                                            });
+                                            renderKeywordList(keywordData.keywords);
+                                        }
+                                        showCountResult(data.count, data.arxiv_count, data.scholar_count || 0, data.already_known || 0, data.previously_rejected || 0, (data.warnings || []).concat(data.keyword_warning ? [data.keyword_warning] : []), data.citing_count || 0, data.biorxiv_count || 0);
                                     } else if (data.status === 'error') {
                                         showCountError(data.error || 'arXiv search failed');
                                     } else {

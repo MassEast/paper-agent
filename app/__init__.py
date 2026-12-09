@@ -134,6 +134,7 @@ def create_app():
             "ALTER TABLE paper_summaries ADD COLUMN tokens_used INTEGER DEFAULT 0",
             "ALTER TABLE crawl_logs ADD COLUMN paper_limit INTEGER DEFAULT 0",
             "ALTER TABLE crawl_logs ADD COLUMN sources_used TEXT",
+            "ALTER TABLE crawl_logs ADD COLUMN keyword_counts TEXT",
             "ALTER TABLE papers ADD COLUMN page_count INTEGER",
             "ALTER TABLE projects ADD COLUMN trashed_at DATETIME",
             "ALTER TABLE papers ADD COLUMN figure_caption TEXT",

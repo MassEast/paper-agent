@@ -503,6 +503,7 @@ class CrawlLog(db.Model):
     error_message = db.Column(db.Text)
     total_tokens = db.Column(db.Integer, default=0)
     sources_used = db.Column(db.Text)  # e.g. "arxiv,ss", "arxiv", "ss"
+    keyword_counts = db.Column(db.Text)  # JSON {keyword: papers it matched in this crawl}, app/keyword_stats.py
 
     project = db.relationship("Project", back_populates="crawl_logs")
 

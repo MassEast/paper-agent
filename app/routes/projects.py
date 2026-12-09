@@ -12,7 +12,7 @@ from app import db
 from app.auth import login_required
 from app.usage import counted, project_usage, usage_by_project, KINDS as USAGE_KINDS
 from app.models import Project, ProjectPaper, Paper, CrawlLog, ScreenedPaper
-from app import members, paper_lists, weekly
+from app import keyword_stats, members, paper_lists, weekly
 from app.routes import projects_bp
 from app.crawl import (
     start_crawl_async,
@@ -198,6 +198,8 @@ def detail(slug):
         cost_comparison_model=os.environ.get("LLM_COST_COMPARISON_MODEL", "Claude Sonnet 4.6"),
         notification_sender=os.environ.get("RESEND_FROM", "Paper Agent <notifications@example.com>"),
         email_prefs=weekly.prefs(project),
+        keyword_stats=keyword_stats.panel(project, project.saved_keywords_list),
+        keyword_warn_per_day=keyword_stats.WARN_PER_DAY,
         people_by_email=_people_by_email(project),
     )
 
@@ -417,11 +419,12 @@ def arxiv_count(slug):
     def _run():
         try:
             citations_checked: list[str] = []
+            failed_kws: list[str] = []
             all_papers = gather_candidates(keywords, seeds, date_from, date_to, use_arxiv=use_arxiv,
                                            use_scholar=use_scholar, use_citations=use_citations,
                                            warnings=search_warnings, status=_arxiv_count_tasks[task_id],
                                            cite_seeds=cite_seeds, citations_checked=citations_checked,
-                                           use_biorxiv=use_biorxiv)
+                                           use_biorxiv=use_biorxiv, failed_keywords=failed_kws)
             if project_id is not None:
                 with _app.app_context():
                     mark_citations_checked(project_id, citations_checked)
@@ -433,6 +436,8 @@ def arxiv_count(slug):
             new_biorxiv = sum(1 for p in new_papers if p.get("source") == "biorxiv")
             new_scholar = sum(1 for p in new_papers if p.get("source") == "semantic_scholar")
             new_citing = sum(1 for p in new_papers if any(v["via"] == "cites" for v in p["found_via"]))
+            kw_counts = keyword_stats.counts(all_papers, keywords) if use_arxiv and not failed_kws else {}
+            broad = keyword_stats.broad(kw_counts, date_from, date_to)
             _arxiv_count_tasks[task_id] = {
                 "status": "done",
                 "count": len(new_papers),
@@ -444,6 +449,9 @@ def arxiv_count(slug):
                 "already_known": already_known,
                 "previously_rejected": previously_rejected,
                 "warnings": search_warnings,
+                "keyword_counts": kw_counts,
+                "keyword_days": keyword_stats.window_days(date_from, date_to),
+                "keyword_warning": keyword_stats.warning_text(broad, date_from, date_to) if broad else None,
             }
         except Exception as e:
             _arxiv_count_tasks[task_id] = {"status": "error", "error": str(e)[:200]}
