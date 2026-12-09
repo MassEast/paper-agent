@@ -563,9 +563,7 @@ def _regenerate(app, paper_id: int, project_id: int | None) -> None:
                     db.session.commit()
                 if old_v and content:
                     step(f"Comparing v{old_v} with v{paper.arxiv_version}")
-                    old_text = get_paper_content(f"{base_arxiv_id(arxiv_id)}v{old_v}")
-                    paper.summary.previous_summary = previous
-                    versions.store_changes(paper, old_v, versions.describe(paper, old_v, old_text, full_text))
+                    versions.write_changes(paper, old_v, previous, full_text)
                     db.session.commit()
                 if full_text:
                     step("Finding code, project page and corresponding authors")

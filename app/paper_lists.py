@@ -11,9 +11,11 @@ sends it with every htmx request; list_state() reads it back. Defaults match the
 """
 
 import re
+import unicodedata
 from datetime import datetime
 
 from flask import has_request_context, request
+from sqlalchemy import func
 
 from app import members, venues
 from app.models import Paper, ProjectPaper
@@ -99,12 +101,21 @@ _DOI_RE = re.compile(r"\b(10\.\d{4,9}/\S+)", re.I)
 _APP_LINK_RE = re.compile(r"[?&]paper=([^&#\s]+)")
 
 
+def fold(text):
+    """Lower case without accents: "Štefánik" → "stefanik". Registered as SQLite function fold() in app/__init__.py."""
+    if text is None:
+        return None
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).casefold()
+
+
 def _search_filter(text):
-    """What the search box matches: the words in title, abstract, authors, institutions or notes, and a paper
-    named by its arXiv id, an arXiv/DOI link, a DOI, or a link to its card here (?paper=...)."""
+    """What the search box matches: the words in title, abstract, authors, institutions or notes (case and
+    accents ignored), and a paper named by its arXiv id, an arXiv/DOI link, a DOI, or a link to its card here
+    (?paper=...)."""
     q = f"%{text}%"
-    cond = (Paper.title.ilike(q) | Paper.abstract.ilike(q) | Paper.authors.ilike(q)
-            | Paper.institutions.ilike(q) | ProjectPaper.notes.ilike(q)
+    fq = f"%{fold(text)}%"
+    cond = (func.fold(Paper.title).like(fq) | func.fold(Paper.abstract).like(fq) | func.fold(Paper.authors).like(fq)
+            | func.fold(Paper.institutions).like(fq) | func.fold(ProjectPaper.notes).like(fq)
             | Paper.arxiv_id.ilike(q) | Paper.doi.ilike(q) | Paper.page_url.ilike(q))
     if m := _APP_LINK_RE.search(text):
         if paper := Paper.by_ref(m.group(1)):

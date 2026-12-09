@@ -233,7 +233,7 @@ def test_new_papers_carousel_steps_loads_more_and_collect_shows_next_on_a_phone(
 @pytest.mark.slow
 def test_inbox_title_list_on_a_laptop(live_server, browser_session, big_project):
     """The title list on the left shows the loaded cards; a click picks the card; the card's buttons collect,
-    trash and restore it. Single keys do nothing (removed 2026-11-27: they only ever fired by accident)."""
+    trash and restore it. Single-key shortcuts are gone (removed 2026-11-27: they only ever fired by accident)."""
     browser, state = browser_session
     context = browser.new_context(storage_state=state, viewport={"width": 1440, "height": 900})
     pg = context.new_page()
@@ -251,7 +251,7 @@ def test_inbox_title_list_on_a_laptop(live_server, browser_session, big_project)
 
     items.nth(3).click()
     assert shown().startswith("paper-card-2602-00003-") and "is-current" in items.nth(3).get_attribute("class")
-    for key in ("j", "k", "ArrowRight", "c", "x", "a"):
+    for key in ("ArrowRight", "ArrowDown"):  # letters go into the search box (test below)
         pg.keyboard.press(key)
     assert shown().startswith("paper-card-2602-00003-") and pg.locator("#new-count").inner_text() == f"{N_NEW}"
     assert not pg.locator(".chat-panel:visible").count()
@@ -368,3 +368,37 @@ def test_search_finds_a_paper_by_its_card_link(c, big_project, app):
     for query in ("https://example.org/projects/pl-proj?paper=2603.00001", "10.1000/XYZ.123"):
         html = c.get(f"/projects/pl-proj?search={quote(query)}").data.decode()
         assert _cards(_section(html, "col")) == ["2603-00001"], query
+
+
+def test_search_ignores_accents_and_case(c, big_project, app):
+    """"stefani" found nothing for "Michal Štefánik" (2026-12-08)."""
+    from urllib.parse import quote
+    with app.app_context():
+        p = Paper.query.filter_by(arxiv_id="2603.00002").first()
+        p.authors = "Michal Štefánik, Marek Kadlčík"
+        db.session.commit()
+    for query in ("stefani", "Štefánik", "KADLCIK"):
+        html = c.get(f"/projects/pl-proj?search={quote(query)}").data.decode()
+        assert _cards(_section(html, "col")) == ["2603-00002"], query
+
+
+@pytest.mark.slow
+def test_typing_on_the_page_goes_into_the_search_box(live_server, browser_session, big_project):
+    """A letter typed while nothing else takes text starts a search; not while a side panel is open."""
+    browser, state = browser_session
+    context = browser.new_context(storage_state=state, viewport={"width": 1440, "height": 900})
+    pg = context.new_page()
+    try:
+        pg.goto(f"{live_server}/projects/pl-proj")
+        box = pg.locator('.inbox-search input[name="search"]')
+        pg.get_by_role("button", name="Find papers").click()
+        pg.keyboard.press("q")
+        assert box.input_value() == ""
+        pg.keyboard.press("Escape")
+        pg.keyboard.press("Meta+a")  # with ⌘ held: not a search
+        assert box.input_value() == ""
+        pg.keyboard.type("Col 1")
+        assert box.evaluate("el => el === document.activeElement") and box.input_value() == "Col 1"
+        pg.wait_for_function("() => document.querySelectorAll('#curated-list > .paper-card').length === 1")
+    finally:
+        context.close()

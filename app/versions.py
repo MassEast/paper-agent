@@ -142,3 +142,12 @@ def snapshot(paper, old_v: int) -> str:
 def store_changes(paper, old_v: int, bullets: list[str]) -> None:
     """Caller commits."""
     paper.summary.version_changes = json.dumps({"from": old_v, "to": paper.arxiv_version, "bullets": bullets})
+
+
+def write_changes(paper, old_v: int, previous: str, new_text: str | None) -> None:
+    """After the summary was rewritten from the latest version: keep the old one (previous, from snapshot()) and
+    write what changed from old_v. Used by Regenerate and the nightly backfill. Caller commits."""
+    from app.crawl import get_paper_content
+    old_text = get_paper_content(f"{base_arxiv_id(paper.arxiv_id)}v{old_v}")
+    paper.summary.previous_summary = previous
+    store_changes(paper, old_v, describe(paper, old_v, old_text, new_text))

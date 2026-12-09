@@ -4166,8 +4166,55 @@ def backfill_missing_paper_metadata() -> int:
     updated += backfill_relevance_reasons()  # Pass 9
     from app import github_stars
     updated += github_stars.refresh()  # Pass 10
+    updated += backfill_version_changes()  # Pass 11
 
     return updated
+
+
+VERSIONS_PER_RUN = int(os.environ.get("VERSIONS_PER_RUN", "5"))  # 4 runs a night; each reads two full texts
+
+
+def backfill_version_changes(limit: int = VERSIONS_PER_RUN) -> int:
+    """Nightly backfill Pass 11 (2026-12-09): a Collection paper that got a new arXiv version after it was
+    collected gets its summary rewritten from that version and "What changed from vN to vM" written, as if someone
+    had clicked Update summary (app/versions.py). Only Collection: there people care what changed, and new versions
+    are rare. Returns how many were updated."""
+    from sqlalchemy import func, or_
+    from app import versions
+    rows = (Paper.query.join(ProjectPaper, ProjectPaper.paper_id == Paper.id)
+            .join(Project, Project.id == ProjectPaper.project_id)
+            .join(PaperSummary, PaperSummary.paper_id == Paper.id)
+            .filter(ProjectPaper.manual_tag == "related", ProjectPaper.trashed_at.is_(None),
+                    Project.trashed_at.is_(None), Paper.arxiv_version >= 2, Paper.arxiv_updated.isnot(None),
+                    func.date(Paper.arxiv_updated) > func.date(func.coalesce(ProjectPaper.collected_at,
+                                                                               ProjectPaper.added_at)),
+                    or_(PaperSummary.summary_version.is_(None), PaperSummary.summary_version < Paper.arxiv_version))
+            .order_by(Paper.arxiv_updated.desc()).distinct().all())
+    todo = [p for p in rows if p.is_arxiv and versions.summary_outdated(p)][:limit]
+    if todo:
+        _log.info("[versions] %d Collection paper(s) with a new arXiv version, updating %d (capped at %d/run)",
+                  len(rows), len(todo), limit)
+    done = 0
+    for paper in todo:
+        old_v = versions.old_version(paper)
+        previous = versions.snapshot(paper, old_v)
+        full_text = get_paper_content(paper.arxiv_id)
+        if not full_text:
+            _log.warning("[versions] %s: no full text of v%s, left for Update summary", paper.arxiv_id, paper.arxiv_version)
+            continue
+        try:
+            with counted(None, "regenerate"):
+                write_summary(paper, full_text)
+                versions.write_changes(paper, old_v, previous, full_text)
+        except LLMUnavailableError as e:  # the model is down: stop here, the next run goes on
+            db.session.rollback()
+            _log.error("[versions] stopped, LLM unavailable: %s", e)
+            break
+        db.session.commit()
+        done += 1
+        _log.info("[versions] %s: summary from v%d, what changed since v%d written", paper.arxiv_id,
+                  paper.arxiv_version, old_v)
+    return done
 
 
 WHY_PER_RUN = int(os.environ.get("WHY_PER_RUN", "5"))  # 4 runs a night; each reads a full text (~40k tokens)

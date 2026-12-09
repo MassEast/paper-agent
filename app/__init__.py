@@ -111,6 +111,7 @@ def create_app():
 
     from app.models import Project, Paper, PaperSummary, ProjectPaper, CrawlLog
     from sqlalchemy import event as _sa_event
+    from app.paper_lists import fold
 
     with app.app_context():
         # Set SQLite PRAGMAs on every new connection — busy_timeout is per-connection,
@@ -121,6 +122,8 @@ def create_app():
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA busy_timeout=30000")
             cur.close()
+            # the list search: "stefani" finds "Štefánik" (app/paper_lists.py)
+            dbapi_conn.create_function("fold", 1, fold, deterministic=True)
 
         db.create_all()
 

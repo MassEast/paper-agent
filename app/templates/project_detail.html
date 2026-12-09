@@ -1580,6 +1580,22 @@
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && document.body.classList.contains('drawer-open')) closeDrawers();
     });
+    // Typing a letter or digit while nothing else takes text goes into the list search (2026-12-09). Not with a
+    // side panel or the figure open, nor with Ctrl/⌘/Alt held. The box gets the focus, so it is visible what happened.
+    document.addEventListener('keydown', function (e) {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return;
+        if (e.key.length !== 1 || !/[\p{L}\p{N}]/u.test(e.key)) return;
+        const t = e.target;
+        if (t.isContentEditable || (t.closest && t.closest('input, textarea, select'))) return;
+        if (document.body.classList.contains('drawer-open')) return;
+        if (document.getElementById('figure-lightbox').style.display !== 'none') return;
+        const box = document.querySelector('.inbox-search input[name="search"]');
+        if (!box || !box.offsetParent) return;  // hidden below 1024 px
+        e.preventDefault();
+        box.focus();
+        box.value = e.key;  // a new search, like typing into a browser's address bar
+        box.setSelectionRange(1, 1);
+    });
     {% if request.args.get('add_info') %}openDrawer('add');{% endif %}
     {# The link at the bottom of the crawl emails #}
     {% if request.args.get('settings') == 'email' %}openDrawer('settings', 'email-settings');{% endif %}

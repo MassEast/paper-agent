@@ -80,6 +80,7 @@ def test_new_version_is_marked_in_collection_until_each_person_marks_it_seen(app
         html = _card(_as(client, team, name), pid)
         assert 'data-new-version="3"' in html and "New version on arXiv: v3" in html
         assert "The summary below is from v1." in html and "Update summary" in html
+        assert "The nightly run updates it and writes what changed" in html
         assert "accepted at ICLR 2027" in html  # the authors' comment
     _post(_as(client, team, "Justus"), "/paper/2611.00000/version-seen", project_id=pid)
     assert 'data-new-version' not in _card(_as(client, team, "Justus"), pid)
@@ -116,6 +117,7 @@ def test_update_summary_says_what_changed_and_keeps_the_old_summary(app, client,
     with patch("app.routes.papers.get_paper_figure", return_value=(None, None)), \
          patch("app.routes.papers.get_citation_count", return_value=None), \
          patch("app.routes.papers.get_paper_content", side_effect=lambda i, *a: texts[i]), \
+         patch("app.crawl.get_paper_content", side_effect=lambda i, *a: texts[i]), \
          patch("app.crawl._llm_json", side_effect=llm), patch("app.llm._llm_json", side_effect=llm), \
          patch("app.resources._llm_json", side_effect=llm):
         html = c.post("/paper/2611.00000/regenerate", data={"project_id": pid},
@@ -128,6 +130,38 @@ def test_update_summary_says_what_changed_and_keeps_the_old_summary(app, client,
     with app.app_context():
         s = PaperSummary.query.filter_by(paper_id=team["papers"][0]).one()
         assert s.summary_version == 3 and json.loads(s.version_changes)["from"] == 1
+
+
+def test_nightly_updates_a_collection_paper_with_a_new_version(app, team):
+    """Backfill Pass 11: as if someone had clicked Update summary; a version out before collecting is left alone."""
+    from app import crawl
+    _collect_with_new_version(app, team)
+    texts = {"2611.00000": "We loop the middle layers. We also test on GPT-2 models. The results are good overall.",
+             "2611.00000v1": "We loop the middle layers. The results are good overall."}
+
+    def llm(messages, **kw):
+        if '"bullets"' in messages[0]["content"]:
+            return make_llm_json_response({"bullets": ["Adds GPT-2 experiments."]})
+        return make_llm_json_response({"summary": "New summary of v3.", "main_contributions": ["new"]})
+
+    with app.app_context():
+        q = db.session.get(Paper, team["papers"][1])  # collected after its v2 came out: nothing new
+        pq = ProjectPaper.query.filter_by(project_id=team["id"], paper_id=q.id).one()
+        pq.manual_tag, pq.collected_at = "related", datetime.utcnow()
+        q.arxiv_version = 1
+        db.session.add(PaperSummary(paper_id=q.id, summary_text="Old.", main_contributions="- old"))
+        db.session.commit()
+        q.arxiv_version, q.arxiv_updated = 2, date.today() - timedelta(days=5)
+        db.session.commit()
+        with patch("app.crawl.get_paper_content", side_effect=lambda i, *a: texts[i]), \
+             patch("app.crawl._llm_json", side_effect=llm), patch("app.llm._llm_json", side_effect=llm):
+            assert crawl.backfill_version_changes() == 1
+        s = PaperSummary.query.filter_by(paper_id=team["papers"][0]).one()
+        assert s.summary_text == "New summary of v3." and s.summary_version == 3
+        assert json.loads(s.version_changes) == {"from": 1, "to": 3, "bullets": ["Adds GPT-2 experiments."]}
+        assert json.loads(s.previous_summary)["summary"] == "Old summary of v1."
+        assert PaperSummary.query.filter_by(paper_id=q.id).one().summary_text == "Old."
+        assert crawl.backfill_version_changes() == 0  # done once
 
 
 def test_card_links_the_published_version_and_shows_the_journal_ref(app, client, team):
