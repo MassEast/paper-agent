@@ -12,7 +12,7 @@ Despite the name, there is not really an agent loop. Crawling, deduplication, sc
 
 I built this initially only for myself to solve a pressing real problem: staying on top of a fast-moving subfield without spending an hour a day on arXiv, without getting too biased by LinkedIn hype trains, and — just as often — to onboard fast onto a new topic when I only had one or two papers as leads.
 
-Personally, I'd gotten curious about LLM anatomy after reading dnhkng's [Rys post](https://dnhkng.github.io/posts/rys/). A few weeks of automated crawling later, my instance of this tool surfaced [arXiv:2606.06574](https://arxiv.org/abs/2606.06574) — a paper I probably wouldn't have found by manually searching, given how little visibility it had (few stars on its GitHub repo, for example). That paper turned into a real research thread, which led to my own work, [RE-PoLar](https://datexis.github.io/RE-PoLar/).
+Personally, I'd gotten curious about LLM anatomy after reading dnhkng's [Rys post](https://dnhkng.github.io/posts/rys/). A few weeks of automated crawling later, my instance of this tool surfaced [arXiv:2606.06574](https://arxiv.org/abs/2606.06574) — a paper I probably wouldn't have found by manually searching, given how little visibility it had (few stars on its GitHub repo, for example). That paper turned into a real research thread, which led to a paper I co-wrote, [RE-PoLar](https://datexis.github.io/RE-PoLar/).
 
 ## My setup
 
@@ -20,6 +20,7 @@ I've been running this in production at Berliner Hochschule für Technik (BHT) (
 
 - **Model**: a quantized [MiniMax M2.7](https://huggingface.co/cyankiwi/MiniMax-M2.7-AWQ-4bit) deployment, self-hosted on one DGX node (8× A100, 40GB each) via vLLM.
 - **App deployment**: Kubernetes (single-replica Deployment + CronJob sharing one SQLite database on a PVC), Docker image built from the included `Dockerfile`.
+- **Energy**: the nightly crawls of 12 projects (about 3–4M tokens) add roughly 0.6–0.7 kWh to the LLM node's power draw, measured once against its idle draw in December 2026: about 0.2 Wh per 1,000 tokens, or around €0.20 a night at €0.30/kWh (upper bound, node only, no cooling).
 
 None of that is required to run this tool — see [Quick start](#quick-start) below for pointing it at any endpoint that speaks the same standard API (a self-hosted vLLM/Ollama/llama.cpp server, or a completely different setup entirely).
 
