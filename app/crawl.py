@@ -2790,9 +2790,9 @@ def _screen_paper_deep(
     research_interest: str,
     collection_papers: list[dict],
 ) -> tuple[bool, str, str, int, int, str]:
-    """Phase 2 of paper relevance screening: re-evaluates with up to 150k chars of full
-    paper text. Only meaningful to call for a candidate that already passed the quick
-    check — see _screen_paper_quick.
+    """Phase 2 of paper relevance screening: re-evaluates with the full paper text (up to FULL_TEXT_CHARS;
+    callers pass the abstract when there is none, and the prompt then says so). Only meaningful to call for a
+    candidate that already passed the quick check — see _screen_paper_quick.
 
     Returns (is_relevant, reason, model_used, elapsed_ms, tokens_used, why). reason is one of
     "not-relevant", "relevant", "deep-parse-failed". why: the LLM's one sentence on why the paper
@@ -2806,7 +2806,8 @@ def _screen_paper_deep(
         ref_text=ref_text,
         title=title,
         abstract=abstract,
-        paper_content=paper_content[:FULL_TEXT_CHARS],
+        paper_content=(paper_content[:FULL_TEXT_CHARS] if paper_content and paper_content != abstract
+                       else prompts.NO_FULL_TEXT),
     )
 
     result, model, elapsed, usage = _llm_json(
@@ -2951,7 +2952,7 @@ def generate_summary_with_full_content(
     prompt = prompts.SUMMARY_WITH_FULL_CONTENT.format(
         title=title,
         abstract=abstract,
-        content=(content[:FULL_TEXT_CHARS] if content else abstract),
+        content=content[:FULL_TEXT_CHARS] if content and content != abstract else prompts.NO_FULL_TEXT,
     )
 
     try:

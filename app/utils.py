@@ -238,7 +238,6 @@ def drop_references(text: str) -> str:
             end = heading.start()
         return text[:start] + " [References left out] " + text[end:]
     return text
-    return text
 
 # arXiv's own HTML has nearly every paper from the day it is announced; ar5iv converts with a lag of
 # weeks and, until then, redirects to the abstract page (which once passed for the full text)

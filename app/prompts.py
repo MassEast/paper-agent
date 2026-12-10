@@ -48,7 +48,7 @@ Candidate paper:
 Title: {title}
 Abstract: {abstract}
 
-Full content (key sections - intro, methods, conclusion):
+Full paper text (references left out):
 {paper_content}
 
 If it is relevant, also say why: one sentence of at most 30 words, addressed to the researcher \
@@ -71,7 +71,7 @@ Title: {title}
 
 Abstract: {abstract}
 
-Full paper content (intro, methods, results, conclusion):
+Full paper text (references left out):
 {content}
 
 Return JSON with:
@@ -105,7 +105,7 @@ Extract the MAIN CONTRIBUTIONS of this paper. Look in the introduction and concl
 
 Title: {title}
 
-Full paper content:
+Paper text (the full text, or only the abstract if there was none):
 {content}
 
 Return JSON with:
@@ -290,3 +290,7 @@ that changed, new parts of the method, corrected errors, the venue it was accept
 formatting and reference changes. If nothing of substance changed, give one bullet that says so.
 
 Return JSON only: {{"bullets": ["...", "..."]}}"""
+
+
+# In the full-text slot of RELEVANCE_DEEP and SUMMARY_WITH_FULL_CONTENT when only the abstract could be read
+NO_FULL_TEXT = "(no full text: judge from the abstract)"
