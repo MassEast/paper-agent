@@ -6,11 +6,13 @@ A free, open-source, self-hosted **literature review assistant** ("Paper Agent")
 
 All it needs to run is any LLM that speaks the standard chat-completions API — that can be a small locally-hosted model just as well as a large one; we've only tested at the scale described below, but nothing about the tool requires it in general.
 
+Despite the name, there is not really an agent loop. Crawling, deduplication, scheduling and emails are plain code; the LLM gets one well-defined question at a time (does this paper fit, summarize it, what are its contributions, which links are its code), and nothing it answers decides what the program does next.
+
 ## Why this exists
 
 I built this initially only for myself to solve a pressing real problem: staying on top of a fast-moving subfield without spending an hour a day on arXiv, without getting too biased by LinkedIn hype trains, and — just as often — to onboard fast onto a new topic when I only had one or two papers as leads.
 
-Personally, we'd gotten curious about LLM anatomy after reading dnhkng's [Rys post](https://dnhkng.github.io/posts/rys/). A few weeks of automated crawling later, our instance of this agent surfaced [arXiv:2606.06574](https://arxiv.org/abs/2606.06574) — a paper we probably wouldn't have found by manually searching, given how little visibility it had (few stars on its GitHub repo, for example). That paper turned into a real research thread, which led to our own work, [RE-PoLar](https://datexis.github.io/RE-PoLar/).
+Personally, we'd gotten curious about LLM anatomy after reading dnhkng's [Rys post](https://dnhkng.github.io/posts/rys/). A few weeks of automated crawling later, our instance of this tool surfaced [arXiv:2606.06574](https://arxiv.org/abs/2606.06574) — a paper we probably wouldn't have found by manually searching, given how little visibility it had (few stars on its GitHub repo, for example). That paper turned into a real research thread, which led to our own work, [RE-PoLar](https://datexis.github.io/RE-PoLar/).
 
 ## Our setup
 
@@ -94,7 +96,7 @@ The crawl email lists each source with how many papers it found and how many of 
 
 A paper you add by URL fills in its card while you watch: it shows what is being fetched ("Fetching the figure", "Writing the AI summary…") and redraws itself as the details arrive, no reload needed.
 
-A paper that is already in the project (New Papers, Collection or Trash) is never added again. Papers the agent rejected are remembered too and skipped without another LLM call, as long as the research interest and Collection stay the same; change either and earlier rejects get checked again.
+A paper that is already in the project (New Papers, Collection or Trash) is never added again. Papers the screening rejected are remembered too and skipped without another LLM call, as long as the research interest and Collection stay the same; change either and earlier rejects get checked again.
 
 You can also add any paper directly by pasting its URL. A bioRxiv link becomes the same paper a bioRxiv crawl would store (full text, figure 1, institution, citations). It first tries to resolve the paper to its arXiv version — an explicit arXiv link on the page, a DOI match, or (as a last resort) a title search on arXiv itself — and if found, treats it as a regular arXiv paper with full enrichment. If no arXiv version exists, the landing page's title/abstract/authors are still read regardless of domain, but the actual PDF (used for page count and author-institution extraction) is only downloaded from a small allowlist of open-access hosts — arXiv, ACL Anthology, PMLR, OpenReview, NeurIPS Proceedings, CVF (CVPR/ICCV/ECCV), AAAI, IJCAI, JMLR — out of respect for publisher licensing terms. For anything else, you still get the metadata, just not a downloaded PDF. Publishers that block automated requests (ScienceDirect, Cell, Wiley and others) still work: title, abstract and authors then come from the open metadata services OpenAlex and Crossref, found by the DOI in the link (for Elsevier links, by the article id).
 

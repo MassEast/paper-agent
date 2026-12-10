@@ -273,7 +273,7 @@ def test_notify_saves_the_note_first_and_sends_the_message(app, open_as, team):
     card = page.locator(".paper-card:visible")
     card.locator("details.card-menu summary").click()
     with patch("app.crawl.send_notification", return_value=True) as send:
-        card.get_by_role("button", name="Notify").click()
+        card.get_by_role("button", name="Notify people").click()
         card.locator(".notify-box textarea").fill("you should read this")
         card.locator(".notify-send").click()
         card.get_by_text("✓ Sent").wait_for()
