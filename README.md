@@ -86,7 +86,7 @@ The dashed edges are a feedback loop: papers you've already curated into Collect
 
 **Where a paper came from.** Each card also says how the paper got into the project: found by a crawl, added by hand, or copied / moved from another project. For a crawl find it says which way, and lists all of them when there were several: the keyword it matched, a Semantic Scholar recommendation, or the Collection paper it cites (e.g. *Found via keyword "sparse attention" · cites "Attention Is All You Need" (+2)*). arXiv is searched with all keywords at once, so the keyword is looked up in the title and abstract afterwards; when arXiv matched a word variant that isn't there literally, the card just says "arXiv keyword search". Hovering the line spells it out, one sentence per way (e.g. *It cites "Attention Is All You Need" from Collection.*).
 
-**Reading through papers.** New Papers shows one card at a time: step through them with the ‹ / › buttons, the arrow keys or a swipe on a phone. Collecting or trashing a paper brings up the next one in its place. The search box above the list ignores accents ("stefani" finds "Štefánik"), and you can just start typing on the page to search.
+**Reading through papers.** Each tab (New Papers, Collection, Trash) shows one card at a time: step through them with the ‹ / › buttons, the arrow keys or a swipe on a phone, or click a title in the list on the left. Collecting or trashing a paper brings up the next one in its place. The search box above the list ignores accents ("stefani" finds "Štefánik"), and you can just start typing on the page to search.
 
 **New versions.** When arXiv has a newer version of a paper, its card says so, with the authors' comment. For a Collection paper the nightly run rewrites the summary from the new version and adds "What changed from v1 to v2" (the old summary is kept), and the title list marks it "● New version" until you click Seen.
 
@@ -98,7 +98,7 @@ The dashed edges are a feedback loop: papers you've already curated into Collect
 
 **No duplicates.** A paper that is already in the project (New Papers, Collection or Trash) is never added again. Papers the screening rejected are remembered too and skipped without another LLM call, as long as the research interest and Collection stay the same; change either and earlier rejects get checked again.
 
-**Adding papers.** You can also add any paper directly by pasting its URL. A bioRxiv link becomes the same paper a bioRxiv crawl would store (full text, figure 1, institution, citations). It first tries to resolve the paper to its arXiv version — an explicit arXiv link on the page, a DOI match, or (as a last resort) a title search on arXiv itself — and if found, treats it as a regular arXiv paper with full enrichment. If no arXiv version exists, the landing page's title/abstract/authors are still read regardless of domain, but the actual PDF (used for page count and author-institution extraction) is only downloaded from a small allowlist of open-access hosts — arXiv, ACL Anthology, PMLR, OpenReview, NeurIPS Proceedings, CVF (CVPR/ICCV/ECCV), AAAI, IJCAI, JMLR — out of respect for publisher licensing terms. For anything else, you still get the metadata, just not a downloaded PDF. Publishers that block automated requests (ScienceDirect, Cell, Wiley and others) still work: title, abstract and authors then come from the open metadata services OpenAlex and Crossref, found by the DOI in the link (for Elsevier links, by the article id).
+**Adding papers.** You can also add any paper directly by pasting its URL. A bioRxiv link becomes the same paper a bioRxiv crawl would store (full text, figure 1, institution, citations). It first tries to resolve the paper to its arXiv version — an explicit arXiv link on the page, a DOI match, or (as a last resort) a title search on arXiv itself — and if found, treats it as a regular arXiv paper with full enrichment. If no arXiv version exists, the landing page's title/abstract/authors are still read regardless of domain, but the actual PDF (used for page count and author-institution extraction) is only downloaded from a small allowlist of open-access hosts — arXiv, ACL Anthology, PMLR, OpenReview, NeurIPS Proceedings, CVF (CVPR/ICCV/ECCV), AAAI, IJCAI, JMLR, bioRxiv — out of respect for publisher licensing terms. For anything else, you still get the metadata, just not a downloaded PDF. Publishers that block automated requests (ScienceDirect, Cell, Wiley and others) still work: title, abstract and authors then come from the open metadata services OpenAlex and Crossref, found by the DOI in the link (for Elsevier links, by the article id).
 
 While a paper is being added, its card fills in as you watch: it shows what is being fetched ("Fetching the figure", "Writing the AI summary…") and redraws itself as the details arrive, no reload needed.
 
@@ -173,6 +173,8 @@ All configuration is via environment variables — see [`.env.example`](.env.exa
 | `LLM_MAX_CONCURRENCY`              | no       | At most this many LLM requests at once from one process, for an endpoint with a concurrency quota (unset = no limit) |
 | `LLM_MAX_CONCURRENCY_DURING_NIGHTLY` | no     | The web app's limit while the nightly job runs, so both together stay within the quota (unset = no change) |
 | `CHAT_CONTEXT_TOKENS`              | no       | Context window of the first model in `LLM_MODELS`, for the paper chat's usage meter (default 196000) |
+| `SERVER_URL`                       | no       | Public URL of your instance, used for links in emails (default: localhost) |
+| `ADMIN_EMAIL`                      | no       | Nightly job only: gets an alert when arXiv's feed is 2+ weekdays behind |
 
 ## Deployment
 
@@ -205,6 +207,10 @@ kubectl apply -f k8s/ingress.yaml
 kubectl apply -f k8s/cronjob.yaml
 kubectl apply -f k8s/backup-cronjob.yaml
 ```
+
+### Local arXiv copy
+
+The arXiv keyword search reads a local copy of arXiv's metadata (a separate SQLite file next to the database), which the nightly run refreshes over arXiv's OAI-PMH feed before it crawls. Fill it once with `scripts/arxiv_harvest.py --since <date>` (or `--full` for all of arXiv, about 8 hours). Dates before the copy starts fall back to arXiv's search API. I switched to it because arXiv's search API is a poor fit for nightly crawls: it returns at most 200 results per query and answered about one in four of my nightly searches with "too many requests". For bulk metadata, arXiv itself points to OAI-PMH. A project's search now takes about two seconds.
 
 ### Backups
 
