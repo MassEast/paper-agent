@@ -25,7 +25,7 @@ import app.prompts as prompts
 from app import arxiv_meta, arxiv_oai, keyword_stats, resources, weekly
 from app.usage import counted, counts, current_tokens
 from app.biorxiv import search_biorxiv, biorxiv_paper_id, fetch_versions as biorxiv_versions, PDF_URL as BIORXIV_PDF_URL
-from app.utils import _ArxivLockCtx, arxiv_queue_depth, _http_client, _is_safe_external_url, USER_AGENT, base_arxiv_id, \
+from app.utils import arxiv_id_from_url, _ArxivLockCtx, arxiv_queue_depth, _http_client, _is_safe_external_url, USER_AGENT, base_arxiv_id, \
     _is_biorxiv, _biorxiv_gap, fetch_biorxiv_figure, doi_from_url, nightly_running, FULL_TEXT_CHARS
 
 API_KEY = os.environ.get("LLM_API_KEY")
@@ -669,16 +669,7 @@ def extract_paper_info_from_url(url: str) -> dict:
         _log.warning("[extract-url] rejected unsafe URL: %s", url)
         return result
 
-    arxiv_match = re.search(r"arxiv\.org/(?:abs|pdf)/(\d+\.\d+)", url)
-    # NASA ADS URL: https://ui.adsabs.harvard.edu/abs/2026arXiv260309600B/abstract
-    # Encoded arXiv ID: {year}arXiv{YYMM}{NNNNN}{letter} → {YYMM}.{NNNNN}
-    nasa_ads_match = re.search(r"adsabs\.harvard\.edu/abs/\d{4}arXiv(\d{4})(\d{5})\w", url)
-
-    detected_arxiv_id = None
-    if arxiv_match:
-        detected_arxiv_id = arxiv_match.group(1)
-    elif nasa_ads_match:
-        detected_arxiv_id = f"{nasa_ads_match.group(1)}.{nasa_ads_match.group(2)}"
+    detected_arxiv_id = arxiv_id_from_url(url)  # arxiv.org or NASA ADS link
 
     if detected_arxiv_id:
         result["arxiv_id"] = detected_arxiv_id

@@ -169,6 +169,16 @@ def arxiv_queue_depth() -> int:
     return _arxiv_waiters
 
 
+def arxiv_id_from_url(url: str) -> str | None:
+    """The arXiv id in an arxiv.org abs/pdf link or a NASA ADS link (bibcode {year}arXiv{YYMM}{NNNNN}{letter},
+    e.g. 2026arXiv260309600B → 2603.09600; 4-digit numbers before 2015 keep their dot: 2014arXiv1401.1234A)."""
+    m = re.search(r"arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})", url)
+    if m:
+        return m.group(1)
+    m = re.search(r"adsabs\.harvard\.edu/abs/\d{4}arXiv(\d{4})\.?(\d{4,5})[A-Z.]", url)
+    return f"{m.group(1)}.{m.group(2)}" if m else None
+
+
 def extract_arxiv_id(text: str) -> str | None:
     patterns = [
         r"arxiv\.org/(?:abs|pdf)/([0-9]{4}\.[0-9]{4,5})(?:v\d+)?",

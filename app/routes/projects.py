@@ -34,7 +34,7 @@ from app.crawl import (
 )
 from app.llm import LLMUnavailableError, MODELS as LLM_MODELS
 from app.models import slugify, compute_screening_hash, RESEARCH_INTEREST_MAX_CHARS
-from app.utils import base_arxiv_id
+from app.utils import arxiv_id_from_url, base_arxiv_id
 
 # In-memory store for async arXiv count tasks (dev only — single process)
 _arxiv_count_tasks: dict[str, dict] = {}
@@ -226,11 +226,10 @@ def add_to_collection(slug):
     """Bypass-add a paper directly to Collection (tagged important), or with to_new=1 to New Papers so
     everyone in the project comes across it there. No LLM screening, full enrichment in background.
 
-    Accepts arXiv URLs (full enrichment) and any other URL (web-paper enrichment, with
+    Accepts arXiv and NASA ADS URLs (full enrichment) and any other URL (web-paper enrichment, with
     automatic arXiv detection if the page links to a matching arXiv paper).
     """
     from flask import current_app
-    import re as _re
     import hashlib as _hashlib
 
     project = Project.query.filter_by(slug=slug).first_or_404()
@@ -253,13 +252,12 @@ def add_to_collection(slug):
     if not url:
         return redirect(url_for("projects.detail", slug=slug))
 
-    arxiv_match = _re.search(r"arxiv\.org/(?:abs|pdf)/(\d+\.\d+)", url)
+    arxiv_id = arxiv_id_from_url(url)  # also NASA ADS links (they went the web-page path before 2026-12-11)
 
     _app = current_app._get_current_object()
 
-    if arxiv_match:
+    if arxiv_id:
         # --- arXiv URL path ---
-        arxiv_id = arxiv_match.group(1)
         existing_paper = Paper.query.filter_by(arxiv_id=arxiv_id).first()
         if existing_paper:
             pp = ProjectPaper.query.filter_by(project_id=project.id, paper_id=existing_paper.id).first()

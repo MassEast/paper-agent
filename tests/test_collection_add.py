@@ -102,24 +102,20 @@ class TestPaperIsArxiv:
 
 
 class TestArxivIdFromUrl:
-    """Unit tests for arXiv ID extraction from various URL formats (no network)."""
+    """arXiv ids from arxiv.org and NASA ADS links (app.utils.arxiv_id_from_url, no network)."""
 
     def _extract_arxiv_id(self, url: str):
-        import re as _re
-        m = _re.search(r"arxiv\.org/(?:abs|pdf)/(\d+\.\d+)", url)
-        if m:
-            return m.group(1)
-        # NASA ADS: {year}arXiv{YYMM}{NNNNN}{letter} → {YYMM}.{NNNNN}
-        m = _re.search(r"adsabs\.harvard\.edu/abs/\d{4}arXiv(\d{4})(\d{5})\w", url)
-        if m:
-            return f"{m.group(1)}.{m.group(2)}"
-        return None
+        from app.utils import arxiv_id_from_url
+        return arxiv_id_from_url(url)
 
     def test_standard_arxiv_abs_url(self):
         assert self._extract_arxiv_id("https://arxiv.org/abs/1706.03762") == "1706.03762"
 
     def test_standard_arxiv_pdf_url(self):
         assert self._extract_arxiv_id("https://arxiv.org/pdf/2301.00001") == "2301.00001"
+
+    def test_version_suffix_dropped(self):
+        assert self._extract_arxiv_id("https://arxiv.org/abs/2603.09600v2") == "2603.09600"
 
     def test_nasa_ads_url(self):
         url = "https://ui.adsabs.harvard.edu/abs/2026arXiv260309600B/abstract"
@@ -130,11 +126,38 @@ class TestArxivIdFromUrl:
         url = "https://ui.adsabs.harvard.edu/abs/2017arXiv170603762V/abstract"
         assert self._extract_arxiv_id(url) == "1706.03762"
 
+    def test_nasa_ads_old_four_digit_id(self):
+        assert self._extract_arxiv_id("https://ui.adsabs.harvard.edu/abs/2014arXiv1412.6980K") == "1412.6980"
+
+    def test_nasa_ads_journal_bibcode_returns_none(self):
+        assert self._extract_arxiv_id("https://ui.adsabs.harvard.edu/abs/2020ApJ...900..100S/abstract") is None
+
     def test_non_arxiv_url_returns_none(self):
         assert self._extract_arxiv_id("https://openreview.net/forum?id=abc123") is None
 
     def test_blog_url_returns_none(self):
         assert self._extract_arxiv_id("https://example.com/blog/post") is None
+
+
+def test_nasa_ads_link_is_added_as_the_arxiv_paper(app, client):
+    """An ADS link goes the arXiv path: the paper gets its arXiv id, not a web: id (paper 247 on prod, added
+    2026-06-03, stayed a web page with the link as its title)."""
+    from unittest.mock import patch
+    from app import db
+    from app.models import Paper, Project
+    with app.app_context():
+        db.session.add(Project(name="ADS", slug="ads-proj", research_interest="x"))
+        db.session.commit()
+    with client.session_transaction() as sess:
+        sess["logged_in"] = True
+    with patch("app.routes.projects.start_collection_add_async") as arxiv_add, \
+            patch("app.routes.projects.start_web_paper_add_async") as web_add:
+        client.post("/projects/ads-proj/collection-add",
+                    data={"url": "https://ui.adsabs.harvard.edu/abs/2026arXiv260309600B/abstract"})
+    assert not web_add.called
+    assert arxiv_add.call_args.args[1] == "2603.09600"
+    with app.app_context():
+        assert Paper.query.filter_by(arxiv_id="2603.09600").count() == 1
 
 
 class TestArxivLinkDetection:
