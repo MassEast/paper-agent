@@ -1,21 +1,20 @@
 """A paper's arXiv version, when that version came out, the authors' comment and the journal reference, from the
-arXiv API, for the card (redesign 2026-11-12). Kept fresh by a nightly pass; a new version means the paper may now
-link its code or name its venue, so app/resources.py reads it again."""
+local arXiv copy (app/arxiv_oai.py; the arXiv API until 2026-12-15), for the card (redesign 2026-11-12). Kept fresh
+by a nightly pass; a new version means the paper may now link its code or name its venue, so app/resources.py reads
+it again."""
 import logging
 import re
 from datetime import datetime, timedelta
 
-import arxiv
-
 from app import db
 from app.models import Paper, ProjectPaper
-from app.utils import _ArxivLockCtx, base_arxiv_id
+from app.utils import base_arxiv_id
 
 _log = logging.getLogger(__name__)
 
 META_REFRESH_DAYS = 7  # a paper's arXiv data is asked again after this long
-META_BATCH = 100  # ids per arXiv API request (one page)
-META_BATCHES_PER_RUN = 3  # requests per nightly run (4 runs a night)
+META_BATCH = 100  # ids per batch
+META_BATCHES_PER_RUN = 3  # batches per nightly run (4 runs a night)
 
 
 def from_result(r) -> dict:
@@ -60,41 +59,33 @@ def _due(limit: int) -> list:
 
 
 def _fetch(ids: list[str]) -> dict:
-    """base arXiv id -> meta for one batch: from the local copy (app/arxiv_oai.py), the rest in one API request."""
+    """base arXiv id -> meta, from the local copy (app/arxiv_oai.py). Not the API (2026-12-15): crawls and adds by hand
+    store a new paper's data themselves, so an id missing here is mostly a withdrawn paper, rarely one announced
+    since the last harvest (looked at again after META_REFRESH_DAYS)."""
     from app import arxiv_oai
     found = {}
     for i in ids:
         paper = arxiv_oai.get(i)
         if paper:
             found[base_arxiv_id(i)] = paper["arxiv_meta"]
-    ids = [i for i in ids if base_arxiv_id(i) not in found]
-    if not ids:
-        return found
-    with _ArxivLockCtx():
-        client = arxiv.Client(page_size=len(ids), num_retries=1, delay_seconds=3.1)
-        results = list(client.results(arxiv.Search(id_list=ids, max_results=len(ids))))
-    return found | {base_arxiv_id(r.entry_id.split("/abs/")[-1]): from_result(r) for r in results}
+    return found
 
 
 def refresh(batches: int = META_BATCHES_PER_RUN) -> int:
-    """Nightly: arXiv data for papers that have none or old data, META_BATCH per request. Stops at the first failed
-    request (arXiv answers 429 at times; the next run goes on). Returns how many papers were updated."""
+    """Nightly: arXiv data for papers that have none or old data, META_BATCH at a time. Returns how many papers were
+    updated."""
     updated = 0
     for _ in range(batches):
         papers = _due(META_BATCH)
         if not papers:
             break
-        try:
-            metas = _fetch([p.arxiv_id for p in papers])
-        except Exception as e:
-            _log.warning("[arxiv-meta] request failed, next run goes on: %s", e)
-            break
+        metas = _fetch([p.arxiv_id for p in papers])
         for p in papers:
             meta = metas.get(base_arxiv_id(p.arxiv_id))
             if meta:
                 apply(p, meta)
                 updated += 1
-            else:  # no answer for this id (withdrawn, or a bad id): ask again in META_REFRESH_DAYS
+            else:  # not in the copy (withdrawn, or a bad id): look again in META_REFRESH_DAYS
                 p.arxiv_meta_at = datetime.utcnow()
         db.session.commit()
         _log.info("[arxiv-meta] %d/%d papers updated in this batch", len(metas), len(papers))

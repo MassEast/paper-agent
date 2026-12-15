@@ -196,7 +196,7 @@ class _SyncThread:
 
 class TestWebAddTitleSearchFallback:
     """start_web_paper_add_async Step 2c: when a publisher page has no in-page arXiv link
-    and no DOI match, fall back to searching arXiv by title (_titles_match-verified)."""
+    and no DOI match, fall back to searching the local arXiv copy by title (_titles_match-verified), never the API."""
 
     def _make_placeholder(self, app, project, arxiv_id):
         from app import db
@@ -239,10 +239,10 @@ class TestWebAddTitleSearchFallback:
             try:
                 with patch("app.crawl.threading.Thread", _SyncThread), \
                      patch("app.crawl.extract_paper_info_from_url", return_value=fake_info), \
-                     patch("app.crawl._ArxivLockCtx"), \
-                     patch("app.crawl.arxiv.Client") as mock_client, \
+                     patch("app.crawl.arxiv_oai.search_title") as mock_search, \
+                     patch("app.crawl.arxiv.Client", side_effect=AssertionError("API asked")), \
                      patch("app.crawl.start_collection_add_async") as mock_convert:
-                    mock_client.return_value.results.return_value = [fake_candidate]
+                    mock_search.return_value = [fake_candidate]
                     start_web_paper_add_async(project.id, "https://dl.acm.org/doi/fake", paper_id, app)
                     mock_convert.assert_called_once_with(project.id, "2501.99999", paper_id, app)
 
@@ -269,13 +269,13 @@ class TestWebAddTitleSearchFallback:
             try:
                 with patch("app.crawl.threading.Thread", _SyncThread), \
                      patch("app.crawl.extract_paper_info_from_url", return_value=fake_info), \
-                     patch("app.crawl._ArxivLockCtx"), \
-                     patch("app.crawl.arxiv.Client") as mock_client, \
+                     patch("app.crawl.arxiv_oai.search_title") as mock_search, \
+                     patch("app.crawl.arxiv.Client", side_effect=AssertionError("API asked")), \
                      patch("app.crawl.start_collection_add_async") as mock_convert, \
                      patch("app.crawl.generate_summary_with_full_content", return_value=({}, "m", 1, 1)), \
                      patch("app.crawl.extract_main_contributions", return_value=("", "", 1, 1)), \
                      patch("app.crawl._enrich_web_paper_pdf_metadata"):
-                    mock_client.return_value.results.return_value = [fake_candidate]
+                    mock_search.return_value = [fake_candidate]
                     start_web_paper_add_async(project.id, "https://dl.acm.org/doi/fake", paper_id, app)
                     mock_convert.assert_not_called()
 

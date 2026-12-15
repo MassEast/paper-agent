@@ -477,18 +477,11 @@ def start_web_paper_add_async(project_id: int, url: str, paper_id: int, app) -> 
             # being downloadable at all). Same _titles_match safety check as the other paths —
             # a title-only search is the least reliable signal of the three, so this only
             # accepts a near-exact title match, same threshold as everything else here.
+            # The local copy only, not the API (2026-12-15): most pages added here are no arXiv paper, so the API
+            # was asked on nearly every add, and it would only find papers announced since the last harvest.
             if not matched_arxiv_id and page_title and page_title != url:
                 try:
-                    results = arxiv_oai.search_title(page_title)  # the local copy first, then the API
-                    if not any(_titles_match(page_title, c.title) for c in results):
-                        with _ArxivLockCtx():
-                            results = list(arxiv.Client(delay_seconds=3.1).results(
-                                arxiv.Search(
-                                    query=f'ti:"{page_title}"',
-                                    max_results=3,
-                                    sort_by=arxiv.SortCriterion.Relevance,
-                                )
-                            ))
+                    results = arxiv_oai.search_title(page_title)
                     for candidate in results:
                         if _titles_match(page_title, candidate.title):
                             matched_arxiv_id = base_arxiv_id(candidate.entry_id.split("/")[-1])
@@ -2010,38 +2003,6 @@ def _collect_arxiv(
     return papers
 
 
-# Shadow period for the local arXiv copy (app/arxiv_oai.py, from 2026-12-02): while on, a crawl also asks the arXiv
-# API, logs what each found ("[arxiv-shadow]" lines in crawl.log/app.log) and keeps both, so nothing is lost while
-# we compare the matching. A search the API doesn't answer turns the API off for ARXIV_API_PAUSE in this process.
-ARXIV_SHADOW = os.environ.get("ARXIV_SHADOW", "0") == "1"  # off since 2026-12-03: the API only added the newest night, which the copy has a night later
-ARXIV_API_PAUSE = timedelta(hours=3)
-_arxiv_api_paused_until: Optional[datetime] = None
-
-
-def _shadow_compare(keywords: list[str], d_from: date, d_to: date, max_results: int, local: list[dict]) -> list[dict]:
-    global _arxiv_api_paused_until
-    label = _keywords_label(keywords)
-    if _arxiv_api_paused_until and datetime.utcnow() < _arxiv_api_paused_until:
-        return local
-    failed: list[str] = []
-    api = _collect_arxiv(keywords, d_from, d_to, max_results, [], failed)
-    if failed:
-        _arxiv_api_paused_until = datetime.utcnow() + ARXIV_API_PAUSE
-        _log.warning("[arxiv-shadow] '%s' %s..%s: API did not answer, not asked again until %s UTC",
-                     label, d_from, d_to, _arxiv_api_paused_until.strftime("%H:%M"))
-        return local
-    local_ids = {p["arxiv_id"] for p in local}
-    api_only = [p for p in api if p["arxiv_id"] not in local_ids]
-    api_ids = {p["arxiv_id"] for p in api}
-    not_in_copy = [p["arxiv_id"] for p in api_only if arxiv_oai.get(p["arxiv_id"]) is None]
-    _log.info("[arxiv-shadow] '%s' %s..%s: local %d, API %d, both %d | API only, not in copy: %s | API only, "
-              "no phrase match: %s | local only: %s", label, d_from, d_to, len(local), len(api),
-              len(local_ids & api_ids), not_in_copy,
-              [p["arxiv_id"] for p in api_only if p["arxiv_id"] not in not_in_copy],
-              sorted(local_ids - api_ids))
-    return local + api_only
-
-
 def _apply_search_outcome(crawl_log, failed_keywords: list[str], keywords: list[str]) -> None:
     """Set the final status. Every arXiv query erroring out (429/503) means the window was never
     searched — that's an "error", not a quiet day. Some failing is a success with a warning message."""
@@ -2090,8 +2051,6 @@ def search_arxiv_with_full_papers(
         papers = arxiv_oai.search(keywords, date_from, date_to)
         _log.info("[arxiv-oai] '%s' %s..%s: %d papers from the local copy", _keywords_label(keywords),
                   date_from, date_to, len(papers))
-        if ARXIV_SHADOW:
-            papers = _shadow_compare(keywords, date_from, date_to, max_results, papers)
         return papers
     if not stale:
         _log.info("[arxiv-oai] local copy starts %s, after %s: using the arXiv API", arxiv_oai.covered_from(), date_from)

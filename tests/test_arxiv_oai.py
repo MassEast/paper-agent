@@ -1,8 +1,9 @@
 """The local arXiv copy (app/arxiv_oai.py): parsing OAI-PMH arXivRaw pages, harvesting, keyword search, id lookups,
-and how a crawl uses it (local first, the API alongside during the shadow period)."""
+and how a crawl uses it (the copy; the API only for a window before the copy or a copy not harvested for days)."""
 
 import json
 import os
+from unittest.mock import MagicMock
 from datetime import date, datetime, timedelta, timezone
 
 import httpx
@@ -290,45 +291,13 @@ def _api_paper(arxiv_id):
             "pdf_url": "", "published_date": date(2026, 11, 21), "year": 2026, "categories": [], "doi": None}
 
 
-def test_crawl_uses_the_copy_and_the_api_alongside(mirror, monkeypatch, caplog):
+def test_a_fresh_copy_is_all_the_crawl_reads(mirror, monkeypatch):
     from app import crawl
     fill(record("2611.00001", "Looped transformers", "x", date(2026, 11, 20)),
          record("2611.00003", "Looped transformers", "x", date(2026, 11, 20)))
-    calls = []
-    monkeypatch.setattr(crawl, "_arxiv_api_paused_until", None)
-    monkeypatch.setattr(crawl, "ARXIV_SHADOW", True)
-    monkeypatch.setattr(crawl, "_collect_arxiv", lambda *a, **kw: calls.append(a) or
-                        [_api_paper("2611.00001"), _api_paper("2611.00002")])
-    with caplog.at_level("INFO"):
-        found = crawl.search_arxiv_with_full_papers(["looped transformers"], date(2026, 11, 15), date(2026, 11, 30))
-    assert [p["arxiv_id"] for p in found] == ["2611.00003", "2611.00001", "2611.00002"]  # both kept
-    line = next(r.message for r in caplog.records if "[arxiv-shadow]" in r.message)
-    assert "local 2, API 2, both 1" in line and "not in copy: ['2611.00002']" in line and "local only: ['2611.00003']" in line
-
-    monkeypatch.setattr(crawl, "ARXIV_SHADOW", False)
-    calls.clear()
+    monkeypatch.setattr(crawl, "_collect_arxiv", MagicMock(side_effect=AssertionError("API asked")))
     found = crawl.search_arxiv_with_full_papers(["looped transformers"], date(2026, 11, 15), date(2026, 11, 30))
-    assert len(found) == 2 and calls == []
-
-
-def test_an_api_that_does_not_answer_is_paused(mirror, monkeypatch):
-    from app import crawl
-    fill(record("2611.00001", "Looped transformers", "x", date(2026, 11, 20)))
-    calls = []
-
-    def failing(kws, d_from, d_to, max_results, warnings, failed):
-        calls.append(1)
-        failed.extend(kws)
-        return []
-    monkeypatch.setattr(crawl, "_arxiv_api_paused_until", None)
-    monkeypatch.setattr(crawl, "ARXIV_SHADOW", True)
-    monkeypatch.setattr(crawl, "_collect_arxiv", failing)
-    failed_keywords = []
-    for _ in range(3):
-        found = crawl.search_arxiv_with_full_papers(["looped transformers"], date(2026, 11, 15), date(2026, 11, 30),
-                                                    failed_keywords=failed_keywords)
-        assert [p["arxiv_id"] for p in found] == ["2611.00001"]
-    assert calls == [1] and failed_keywords == []  # asked once; the crawl counts as answered
+    assert sorted(p["arxiv_id"] for p in found) == ["2611.00001", "2611.00003"]
 
 
 def test_a_window_before_the_copy_uses_the_api(mirror, monkeypatch):
@@ -352,26 +321,13 @@ def test_id_lookup_reads_the_copy_before_the_api(mirror, monkeypatch):
         crawl._arxiv_by_id("2611.09999")  # not in the copy: the API is asked
 
 
-def test_card_metadata_reads_the_copy_and_asks_the_api_only_for_the_rest(mirror, monkeypatch):
+def test_card_metadata_reads_only_the_copy(mirror, monkeypatch):
     from app import arxiv_meta
     fill(record("2611.00001", "Looped", "x", date(2026, 11, 20), versions=2, extra="<journal-ref>ACL 2026</journal-ref>"))
-    asked = []
-
-    class Api:
-        def __init__(self, *a, **kw):
-            pass
-
-        def results(self, search):
-            asked.append(search.id_list)
-            return []
-    monkeypatch.setattr(arxiv_meta.arxiv, "Client", Api)
     monkeypatch.setattr(arxiv_meta, "_fetch", REAL_META_FETCH)
     metas = arxiv_meta._fetch(["2611.00001v1", "2611.09999"])
     assert metas["2611.00001"]["arxiv_version"] == 2 and metas["2611.00001"]["journal_ref"] == "ACL 2026"
-    assert asked == [["2611.09999"]]
-    asked.clear()
-    arxiv_meta._fetch(["2611.00001"])
-    assert asked == []
+    assert "2611.09999" not in metas  # not in the copy: no answer, the API isn't asked
 
 
 def test_a_stale_copy_is_not_used(mirror, monkeypatch):
@@ -384,7 +340,6 @@ def test_a_stale_copy_is_not_used(mirror, monkeypatch):
     assert [p["arxiv_id"] for p in found] == ["2611.00002"]  # the API, not the old copy
     with arxiv_oai.connect() as conn:
         arxiv_oai._set_state(conn, "harvested_through", datetime.now(timezone.utc).date().isoformat())
-    monkeypatch.setattr(crawl, "ARXIV_SHADOW", False)
     found = crawl.search_arxiv_with_full_papers(["looped transformers"], date(2026, 11, 15), date(2026, 11, 30))
     assert [p["arxiv_id"] for p in found] == ["2611.00001"]
 

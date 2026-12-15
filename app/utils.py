@@ -191,22 +191,6 @@ def extract_arxiv_id(text: str) -> str | None:
     return None
 
 
-def fetch_arxiv_title(arxiv_id: str) -> str | None:
-    try:
-        with _ArxivLockCtx():
-            with _http_client(timeout=10.0) as http:
-                r = http.get(
-                    "https://export.arxiv.org/api/query",
-                    params={"id_list": arxiv_id, "max_results": 1},
-                )
-                r.raise_for_status()
-                candidates = re.findall(r"<title>([^<]+)</title>", r.text)
-                return candidates[1].strip() if len(candidates) > 1 else None
-    except Exception:
-        pass
-    return None
-
-
 MIN_TEXT_CHARS = 2000  # anything shorter is an error page or a stub, not the paper
 # What the model reads of a paper (screening, summary, contributions, why-line, chat), after the reference list is
 # left out: ~100k tokens, so the large model (196k context) has room for the rest of the prompt and the answer.

@@ -94,15 +94,6 @@ def test_nightly_refresh_asks_in_batches_only_for_visible_stale_papers(app, proj
         assert trashed.arxiv_meta_at is None and web.arxiv_meta_at is None and fresh.arxiv_version is None
 
 
-def test_nightly_refresh_stops_at_a_failed_request(app, proj, monkeypatch):
-    with app.app_context():
-        p, _ = _add(proj["project"], "2611.00021")
-        db.session.commit()
-        monkeypatch.setattr(arxiv_meta, "_fetch", MagicMock(side_effect=RuntimeError("429")))
-        assert REAL_CARD_PASSES["arxiv_meta.refresh"]() == 0
-        assert arxiv_meta._fetch.call_count == 1 and p.arxiv_meta_at is None  # asked again next run
-
-
 def test_the_crawl_stores_arxiv_data_and_what_the_paper_says(app, proj):
     """A crawled paper gets its arXiv data from the search result and its links from the text the deep check read."""
     from tests.test_crawl import MockPatches

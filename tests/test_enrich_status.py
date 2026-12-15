@@ -165,10 +165,8 @@ def test_web_add_handing_over_to_arxiv_keeps_the_arxiv_status(app, added, steps)
         db.session.commit()
         with patch("app.crawl.threading.Thread", _SyncThread), \
                 patch("app.crawl.extract_paper_info_from_url", return_value=info), \
-                patch("app.crawl._ArxivLockCtx"), \
-                patch("app.crawl.arxiv.Client") as client, \
+                patch("app.crawl.arxiv_oai.search_title", return_value=[candidate]), \
                 patch("app.crawl.start_collection_add_async", side_effect=handover):
-            client.return_value.results.return_value = [candidate]
             crawl.start_web_paper_add_async(added["project"], "https://example.org/p", added["paper"], app)
     assert ("web", "Reading the web page") in steps and ("web", "Looking for the paper on arXiv") in steps
     assert crawl.enrich_step(added["paper"]) == "Waiting to start"  # the arXiv task's, not cleared by the web task
