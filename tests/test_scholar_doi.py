@@ -249,7 +249,7 @@ def test_the_monthly_citation_refresh_covers_new_papers_hand_added_arxiv_papers_
         answer = {"arXiv:2401.77777": 5, "DOI:10.48550/arXiv.2401.77777": 3, "DOI:10.3389/x": 9,
                   "DOI:10.48550/arXiv.2401.77778": 11}
         with patch.object(nightly_crawl, "get_scholar_records",
-                          side_effect=lambda refs: {r: {"citationCount": answer[r]} for r in refs if r in answer}) as batch:
+                          side_effect=lambda refs, answered=None: {r: {"citationCount": answer[r]} for r in refs if r in answer}) as batch:
             assert nightly_crawl._refresh_citations() == 3
         assert batch.call_count == 1
         asked = set(batch.call_args[0][0])
@@ -302,4 +302,28 @@ class TestLinks:
         assert ">Source ↗</a>" in card and ">PDF</a>" in card
         ProjectPaper.query.filter_by(paper_id=paper.id).delete()
         db.session.delete(paper)
+        db.session.commit()
+
+
+def test_the_citation_refresh_does_not_ask_again_every_run_for_a_paper_scholar_does_not_know(app, proj):
+    """2607.13359 was asked 4 times a night: Semantic Scholar knows neither of its records (400 "No valid paper ids
+    given"), so nothing was stored and it stayed due. Now it waits 30 days; a request that failed (429) still doesn't."""
+    from scripts import nightly_crawl
+    with app.app_context():
+        old = datetime(2026, 6, 1)
+        unknown = _link(proj, "2607.13359", "Unknown to Scholar", citation_count=3, citation_fetched_at=old)
+        failed = _link(proj, "2607.13360", "Request failed", citation_count=1, citation_fetched_at=old)
+        db.session.commit()
+
+        def batch(refs, answered=None):
+            answered.update(r for r in refs if "13359" in r)  # answered "unknown"; 13360 got a 429
+            return {}
+        with patch.object(nightly_crawl, "get_scholar_records", side_effect=batch):
+            assert nightly_crawl._refresh_citations() == 0
+        assert unknown.paper.citation_fetched_at > old and unknown.paper.scholar_venue_at is not None
+        assert unknown.paper.citation_count == 3  # kept
+        assert failed.paper.citation_fetched_at == old and failed.paper.scholar_venue_at is None
+        ProjectPaper.query.filter_by(project_id=proj).delete()
+        for aid in ("2607.13359", "2607.13360"):
+            db.session.delete(Paper.query.filter_by(arxiv_id=aid).one())
         db.session.commit()

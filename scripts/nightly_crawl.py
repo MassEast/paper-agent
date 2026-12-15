@@ -74,12 +74,18 @@ def _refresh_citations():
                Paper.scholar_venue_at.is_(None)),
     ).all() if _citation_refs(p)]
     _log.info("[nightly] citation refresh: %d paper(s) due (stale > 30 days or venue never asked)", len(papers))
-    records = get_scholar_records([ref for p in papers for ref in _citation_refs(p)])
+    answered: set = set()
+    records = get_scholar_records([ref for p in papers for ref in _citation_refs(p)], answered)
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    updated = venues_found = 0
+    updated = venues_found = unknown = 0
     for paper in papers:
         items = [records[ref] for ref in _citation_refs(paper) if ref in records]
         if not items:
+            if all(ref in answered for ref in _citation_refs(paper)):
+                # Semantic Scholar doesn't know the paper: ask again in 30 days, not every run (2607.13359 was
+                # asked 4 times a night from at least 2026-12-09 to 12-15). Count and venue stay as they were.
+                paper.citation_fetched_at = paper.scholar_venue_at = now
+                unknown += 1
             continue
         apply_scholar_venue(paper, items, now)
         venues_found += paper.scholar_venue is not None
@@ -93,8 +99,8 @@ def _refresh_citations():
         paper.citation_fetched_at = now
         updated += 1
     db.session.commit()
-    _log.info("[nightly] citation refresh: %d/%d updated, %d with a venue on Semantic Scholar",
-              updated, len(papers), venues_found)
+    _log.info("[nightly] citation refresh: %d/%d updated, %d with a venue on Semantic Scholar, %d unknown to it "
+              "(asked again in 30 days)", updated, len(papers), venues_found, unknown)
     return updated
 
 

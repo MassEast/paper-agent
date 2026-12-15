@@ -145,7 +145,7 @@ def test_monthly_refresh_stores_the_scholar_venue_and_clears_a_dropped_one(app, 
                                                     "publicationVenue": {"alternate_names": ["ICML"]}},
                   "arXiv:2690.00004": {"citationCount": 0, "venue": ""}}
         with patch.object(nightly_crawl, "get_scholar_records",
-                          side_effect=lambda refs: {r: answer[r] for r in refs if r in answer}):
+                          side_effect=lambda refs, answered=None: {r: answer[r] for r in refs if r in answer}):
             nightly_crawl._refresh_citations()
         assert (a.scholar_venue, a.scholar_venue_short, a.citation_count) == ("International Conference on Machine Learning", "ICML", 2)
         assert a.scholar_venue_at is not None

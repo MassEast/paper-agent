@@ -80,6 +80,30 @@ def test_scholar_records_come_from_one_batch_request():
     assert client.request.call_args.kwargs["json"] == {"ids": refs}
 
 
+def test_a_batch_semantic_scholar_knows_none_of_counts_as_answered():
+    """Semantic Scholar answers 400 "No valid paper ids given" when it knows none of a batch: an answer ("unknown"),
+    not a failure, so the caller doesn't ask again every run. A 429 is no answer."""
+    unknown = _resp(400)
+    unknown.text = '{"error":"No valid paper ids given"}'
+    client = _client_returning([unknown])
+    answered = set()
+    with _patched(client), patch.object(crawl, "_ScholarLockCtx", MagicMock()), patch.object(crawl.time, "sleep"):
+        assert crawl.get_scholar_records(["arXiv:2607.13359", "DOI:10.48550/arXiv.2607.13359"], answered) == {}
+    assert answered == {"arXiv:2607.13359", "DOI:10.48550/arXiv.2607.13359"}
+
+    client = _client_returning([_resp(200, [{"citationCount": 1}, None])])
+    answered = set()
+    with _patched(client), patch.object(crawl, "_ScholarLockCtx", MagicMock()), patch.object(crawl.time, "sleep"):
+        crawl.get_scholar_records(["arXiv:2601.00001", "arXiv:2601.00002"], answered)
+    assert answered == {"arXiv:2601.00001", "arXiv:2601.00002"}
+
+    client = _client_returning([_resp(429)] * 1000)
+    answered = set()
+    with _patched(client), patch.object(crawl, "_ScholarLockCtx", MagicMock()), patch.object(crawl.time, "sleep"):
+        assert crawl.get_scholar_records(["arXiv:2601.00001"], answered) == {}
+    assert answered == set()
+
+
 def test_recommendations_are_asked_for_in_groups_of_ten_seeds():
     """One call has few recent papers among its 500 (ranked by similarity over months); groups of 10 seeds
     each get their own 500, which reaches more recent ones. At most 100 seeds, so at most 10 calls."""

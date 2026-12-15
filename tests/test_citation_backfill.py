@@ -14,7 +14,7 @@ def _offline_backfill(citation_side_effect):
             patch("app.crawl.arxiv.Client") as mock_arxiv_client, \
             patch("app.crawl.extract_paper_info_from_url", return_value={"pdf_url": None}), \
             patch("app.crawl.get_scholar_records",
-                  side_effect=lambda refs: {r: {"citationCount": c} for r, c in citation_side_effect(refs).items()}) as mock_count:
+                  side_effect=lambda refs, answered=None: {r: {"citationCount": c} for r, c in citation_side_effect(refs).items()}) as mock_count:
         mock_arxiv_client.return_value.results.return_value = []
         yield mock_count
 
@@ -61,6 +61,24 @@ def test_citation_backfill_marks_nothing_without_any_answer(app):
             with _offline_backfill(lambda refs: {}):
                 crawl.backfill_missing_paper_metadata()
             assert Paper.query.get(pid).citation_attempted_at is None  # not marked: tried again next run
+        finally:
+            db.session.delete(Paper.query.get(pid))
+            db.session.commit()
+
+
+def test_citation_backfill_marks_papers_semantic_scholar_does_not_know(app):
+    """A batch Semantic Scholar knows none of (400 "No valid paper ids given") is an answer: the papers wait out the
+    cooldown instead of being asked again every run."""
+    from app import db
+    from app.models import Paper
+    with app.app_context():
+        pid = _add("2699.00007", None)
+        try:
+            with _offline_backfill(lambda refs: {}) as mock_count:
+                mock_count.side_effect = lambda refs, answered=None: (answered.update(refs) if answered is not None else None) or {}
+                crawl.backfill_missing_paper_metadata()
+            assert Paper.query.get(pid).citation_attempted_at > datetime.utcnow() - timedelta(minutes=1)
+            assert Paper.query.get(pid).citation_fetched_at is None
         finally:
             db.session.delete(Paper.query.get(pid))
             db.session.commit()

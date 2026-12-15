@@ -2633,10 +2633,12 @@ SCHOLAR_BATCH_SIZE = 500  # the most ids /paper/batch takes in one request
 SCHOLAR_RECORD_FIELDS = "citationCount,venue,journal,publicationVenue"  # venue for app/venues.py, same request
 
 
-def get_scholar_records(refs: list[str]) -> dict[str, dict]:
+def get_scholar_records(refs: list[str], answered: Optional[set] = None) -> dict[str, dict]:
     """Semantic Scholar records (citation count and venue) for many papers ("arXiv:<id>", "DOI:<doi>" or Semantic
     Scholar ids) in one /paper/batch request per SCHOLAR_BATCH_SIZE. Papers Semantic Scholar doesn't know, and every
-    paper of a batch it kept refusing, are left out."""
+    paper of a batch it kept refusing, are left out. `answered` gets every ref Semantic Scholar gave an answer for,
+    also "unknown" (None in the list, or a 400 "No valid paper ids given" when it knows none of a batch), so callers
+    can tell an unknown paper from a failed request and don't ask again every run."""
     records: dict[str, dict] = {}
     for i in range(0, len(refs), SCHOLAR_BATCH_SIZE):
         chunk = refs[i:i + SCHOLAR_BATCH_SIZE]
@@ -2646,9 +2648,16 @@ def get_scholar_records(refs: list[str]) -> dict[str, dict]:
         except httpx.HTTPError as e:
             _log.warning("[Scholar] citation batch failed: %s", e)
             continue
+        if r.status_code == 400 and "No valid paper ids" in r.text:
+            _log.info("[Scholar] citation batch of %d: Semantic Scholar knows none of them", len(chunk))
+            if answered is not None:
+                answered.update(chunk)
+            continue
         if r.status_code != 200:
             _log.warning("[Scholar] citation batch of %d returned %d", len(chunk), r.status_code)
             continue
+        if answered is not None:
+            answered.update(chunk)
         for ref, item in zip(chunk, r.json()):  # one entry per id, in order; None for an unknown paper
             if item is not None:
                 records[ref] = item
@@ -4029,7 +4038,8 @@ def backfill_missing_paper_metadata() -> int:
     ).order_by(Paper.citation_attempted_at.asc()).limit(SCHOLAR_BATCH_SIZE).all()  # SQLite sorts NULL first
 
     if needs_citation:
-        records = get_scholar_records([f"arXiv:{base_arxiv_id(p.arxiv_id)}" for p in needs_citation])
+        answered: set = set()
+        records = get_scholar_records([f"arXiv:{base_arxiv_id(p.arxiv_id)}" for p in needs_citation], answered)
         counts = {ref: item.get("citationCount") or 0 for ref, item in records.items()}
         # 0 or unknown: Semantic Scholar may keep the citations on a second record under the arXiv DOI
         # (split_scholar_records), so ask that one too and keep the larger count
@@ -4037,7 +4047,8 @@ def backfill_missing_paper_metadata() -> int:
                                            if p.is_arxiv and not counts.get(f"arXiv:{base_arxiv_id(p.arxiv_id)}")])
         doi_counts = {ref: item.get("citationCount") or 0 for ref, item in doi_records.items()}
         now = datetime.utcnow()
-        for paper in needs_citation if counts or doi_counts else []:  # no answer at all: try them all again next run
+        # no answer at all (429, network): try them all again next run; "unknown to Semantic Scholar" is an answer
+        for paper in needs_citation if counts or doi_counts or answered else []:
             paper.citation_attempted_at = now
             items = [r for r in (records.get(f"arXiv:{base_arxiv_id(paper.arxiv_id)}"),
                                  doi_records.get(_arxiv_doi_ref(paper.arxiv_id))) if r is not None]
