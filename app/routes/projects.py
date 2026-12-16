@@ -15,6 +15,7 @@ from app.models import Project, ProjectPaper, Paper, CrawlLog, ScreenedPaper
 from app import keyword_stats, members, paper_lists, weekly
 from app.routes import projects_bp
 from app.crawl import (
+    clean_page_url,
     start_crawl_async,
     extract_paper_info_from_url,
     generate_research_interest_from_collection,
@@ -292,6 +293,7 @@ def add_to_collection(slug):
 
     else:
         # --- Non-arXiv URL path ---
+        url = clean_page_url(url)  # the same post from two newsletter emails is one paper
         synthetic_id = f"web:{_hashlib.sha256(url.encode()).hexdigest()[:12]}"
         existing_paper = Paper.query.filter_by(arxiv_id=synthetic_id).first()
         if existing_paper:

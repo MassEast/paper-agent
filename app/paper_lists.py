@@ -147,12 +147,13 @@ def sections(project, state) -> dict:
         col = [pp for pp in col if any(t in tags[pp.id] for t in state["col_tags"])]
     # The switch's numbers count what each tab would show (search and tag filter applied), then it filters
     kinds = {pp.id: venues.info(pp.paper)["kind"] for pp in new + col + trash}
-    venue_counts = {name: {"all": len(lst), "pre": sum(kinds[pp.id] == "pre" for pp in lst)}
+    unreviewed = {pp_id for pp_id, k in kinds.items() if k in ("pre", "web")}  # blog posts go with the preprints
+    venue_counts = {name: {"all": len(lst), "pre": sum(pp.id in unreviewed for pp in lst)}
                     for name, lst in (("new", new), ("col", col), ("trash", trash))}
     for c in venue_counts.values():
         c["peer"] = c["all"] - c["pre"]
     if state.get("venue", "all") != "all":
-        keep = lambda pp: (kinds[pp.id] == "pre") == (state["venue"] == "pre")
+        keep = lambda pp: (pp.id in unreviewed) == (state["venue"] == "pre")
         new, col, trash = [pp for pp in new if keep(pp)], [pp for pp in col if keep(pp)], [pp for pp in trash if keep(pp)]
     col = _date_sort(col, state["col_by"], state["col_dir"])
     if state["col_group"]:

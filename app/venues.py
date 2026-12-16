@@ -60,7 +60,7 @@ def _short_journal_ref(ref: str) -> str:
 
 
 def info(paper) -> dict:
-    """{kind: "peer" | "workshop" | "pre", label (badge), full (whole name), source, tip (hover)}"""
+    """{kind: "peer" | "workshop" | "pre" | "web" (a blog post: listed with the preprints), label (badge), full (whole name), source, tip (hover)}"""
     if paper.venue:
         label, full, source = _short_name(paper.venue), paper.venue, "From the paper"
     elif paper.journal_ref:
@@ -70,6 +70,9 @@ def info(paper) -> dict:
         full, source = paper.scholar_venue, "From Semantic Scholar"
     elif paper.source == "journal":
         label, full, source = "Journal", "Journal article", "Found as a journal article on Semantic Scholar"
+    elif paper.source == "web" and not paper.doi:  # added by hand from a page (Substack, LessWrong, a lab's blog)
+        return {"kind": "web", "label": "Blog post", "full": None, "source": None,
+                "tip": "Added from a web page (a blog post or announcement), not a paper with a venue"}
     else:
         return {"kind": "pre", "label": "Preprint", "full": None, "source": None, "tip": "No venue found yet"}
     kind = "workshop" if _WORKSHOP_RE.search(full) or _WORKSHOP_RE.search(label) else "peer"

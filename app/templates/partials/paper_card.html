@@ -274,7 +274,9 @@
             {% if pp.paper.arxiv_version %}
             <dt>Version</dt><dd data-tip="The latest version on arXiv{% if pp.paper.arxiv_version > 1 %}: the authors revised the paper{% endif %}">v{{ pp.paper.arxiv_version }}{% if pp.paper.arxiv_version > 1 and pp.paper.arxiv_updated %}, {{ pp.paper.arxiv_updated.strftime('%b %-d, %Y') }}{% endif %}</dd>
             {% endif %}
-            {% if _venue.kind == 'pre' %}
+            {% if _venue.kind == 'web' %}
+            <dt>Venue</dt><dd data-tip="{{ _venue.tip }}">Blog post <span class="venue-src">· added from a web page</span></dd>
+            {% elif _venue.kind == 'pre' %}
             <dt>Venue</dt><dd data-tip="{{ preprint_tip }}">Preprint <span class="venue-src">· no venue found yet{% if pp.paper.scholar_venue_at %}, Semantic Scholar checked {{ pp.paper.scholar_venue_at.strftime('%b %-d') }}{% endif %}</span></dd>
             {% else %}
             <dt>Venue</dt><dd data-tip="{{ _venue.source }}{% if _venue.source == 'From the paper' %}: where it says it was accepted or published{% if pp.paper.arxiv_comment %} (arXiv comment: {{ pp.paper.arxiv_comment }}){% endif %}{% endif %}">{{ _venue.full }} <span class="venue-src">· {{ _venue.source | replace('From ', 'from ') | replace('Found', 'found') }}</span></dd>

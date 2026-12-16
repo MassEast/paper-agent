@@ -6,6 +6,7 @@ import os
 import time
 import hashlib
 import html
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, date, timedelta
 from typing import Optional
@@ -212,12 +213,12 @@ def paper_text(paper) -> Optional[str]:
 
 def _add_relevance_reason(project_id: int, paper, by: str, text: Optional[str] = None) -> None:
     """The card's "why it's relevant" line for a paper added by hand (crawled papers get theirs from the deep
-    check), from the full text (text if the caller has it, else paper_text). Needs the abstract and a research
-    interest; a failure only leaves the line out."""
+    check), from the full text (text if the caller has it, else paper_text). Needs the abstract or that text and a
+    research interest; a failure only leaves the line out."""
     project = db.session.get(Project, project_id)
     pp = ProjectPaper.query.filter_by(project_id=project_id, paper_id=paper.id).first()
-    if not pp or pp.relevance_reason or not paper.abstract or not (project.research_interest or "").strip():
-        return
+    if not pp or pp.relevance_reason or not (paper.abstract or text) or not (project.research_interest or "").strip():
+        return  # a blog post has no abstract but its page text (2026-12-16)
     _set_step(paper.id, by, "Writing why it matters for this project")
     try:
         pp.relevance_reason = generate_relevance_reason(paper.title, paper.abstract, project.research_interest,
@@ -422,6 +423,7 @@ def start_web_paper_add_async(project_id: int, url: str, paper_id: int, app) -> 
             info = extract_paper_info_from_url(url)
             page_title = info.get("title") or url
             page_abstract = info.get("abstract") or ""  # reliable only (citation_abstract / #abstract)
+            page_description = page_abstract or info.get("description") or ""  # what the card shows
             page_authors = info.get("authors") or []
             arxiv_links = info.get("page_arxiv_links") or []
             # full_text: stripped body content — richer than meta abstract, better for LLM
@@ -519,8 +521,11 @@ def start_web_paper_add_async(project_id: int, url: str, paper_id: int, app) -> 
 
             # Step 3: No arXiv match — store as web paper with extracted metadata
             paper.title = page_title
-            paper.abstract = page_abstract
+            paper.abstract = page_description
             paper.authors = json.dumps(page_authors) if page_authors else "[]"
+            published = _page_date(info.get("published"))
+            if published:
+                paper.published_date, paper.year = published, published.year
             # Prefer the publisher's direct PDF link (citation_pdf_url) over the landing page URL
             paper.pdf_url = info.get("pdf_url") or url
             if info.get("page_count"):
@@ -655,7 +660,7 @@ def extract_paper_info_from_url(url: str) -> dict:
     result: dict[str, object] = {
         "title": None, "abstract": None, "full_text": None,
         "arxiv_id": None, "authors": None, "page_arxiv_links": [], "doi": None,
-        "pdf_url": None, "page_count": None,
+        "pdf_url": None, "page_count": None, "published": None, "description": None,
     }
 
     if not _is_safe_external_url(url):
@@ -696,31 +701,31 @@ def extract_paper_info_from_url(url: str) -> dict:
     if fetch_url.lower().endswith(".pdf"):
         fetch_url = fetch_url[:-4]
 
-    def _meta_value(html: str, attr_name: str, attr_val: str) -> str | None:
+    def _meta_value(page: str, attr_name: str, attr_val: str) -> str | None:
         """Extract content= from any <meta> tag containing name/property=attr_val.
         Works regardless of attribute order and with or without quotes (e.g. ACL Anthology)."""
-        for tag in re.findall(r'<meta\b[^>]+>', html, re.IGNORECASE):
+        for tag in re.findall(r'<meta\b[^>]+>', page, re.IGNORECASE):
             # Match the target attribute with optional quoting
             if re.search(
                 r'(?:name|property)\s*=\s*["\']?' + re.escape(attr_val) + r'["\']?(?:\s|>|/)',
                 tag, re.IGNORECASE,
             ):
-                m = re.search(r'content\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
-                if m:
-                    return m.group(1).strip()
+                m = re.search(r'content\s*=\s*(["\'])(.+?)\1', tag, re.IGNORECASE | re.DOTALL)
+                if m:  # decoded: Substack writes "Plato&#x27;s Key"
+                    return html.unescape(m.group(2)).strip()
         return None
 
-    def _meta_all(html: str, attr_name: str, attr_val: str) -> list[str]:
+    def _meta_all(page: str, attr_name: str, attr_val: str) -> list[str]:
         """Like _meta_value but returns all matching content= values."""
         results = []
-        for tag in re.findall(r'<meta\b[^>]+>', html, re.IGNORECASE):
+        for tag in re.findall(r'<meta\b[^>]+>', page, re.IGNORECASE):
             if re.search(
                 r'(?:name|property)\s*=\s*["\']?' + re.escape(attr_val) + r'["\']?(?:\s|>|/)',
                 tag, re.IGNORECASE,
             ):
-                m = re.search(r'content\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
+                m = re.search(r'content\s*=\s*(["\'])(.+?)\1', tag, re.IGNORECASE | re.DOTALL)
                 if m:
-                    results.append(m.group(1).strip())
+                    results.append(html.unescape(m.group(2)).strip())
         return results
 
     try:
@@ -732,7 +737,7 @@ def extract_paper_info_from_url(url: str) -> dict:
         # <title> fallback
         title_match = re.search(r"<title[^>]*>([^<]+)</title>", content, re.IGNORECASE)
         if title_match:
-            result["title"] = title_match.group(1).strip()
+            result["title"] = html.unescape(title_match.group(1)).strip()
 
         # og:title
         og_title = _meta_value(content, "property", "og:title")
@@ -768,6 +773,19 @@ def extract_paper_info_from_url(url: str) -> dict:
         cit_authors = _meta_all(content, "name", "citation_author")
         if cit_authors:
             result["authors"] = cit_authors
+        else:  # blog posts: <meta name="author"> or the JSON-LD block (Substack, Medium, LessWrong)
+            result["authors"] = _ld_authors(content) or [
+                a for v in _meta_all(content, "name", "author") for a in re.split(r"\s*(?:,|\band\b)\s*", v) if a
+            ] or None
+        result["published"] = (_meta_value(content, "name", "citation_publication_date")
+                               or _meta_value(content, "property", "article:published_time") or _ld_value(content, "datePublished"))
+        # The page's own one-line description: shown as the abstract of a web paper without one, but not
+        # enough to write a summary from (page_text_for_summary)
+        # Only from a page that says it is an article: a site's pages often share its tagline (Hugging Face's blog:
+        # "We're on a journey to advance and democratize artificial intelligence ...", og:type "website")
+        if _is_article(content, _meta_value(content, "property", "og:type")):
+            result["description"] = (_meta_value(content, "property", "og:description")
+                                     or _meta_value(content, "name", "description"))
 
         # citation_pdf_url — direct PDF link (PMLR, NeurIPS, ACL Anthology, etc.)
         cit_pdf_url = _meta_value(content, "name", "citation_pdf_url")
@@ -814,6 +832,74 @@ def extract_paper_info_from_url(url: str) -> dict:
         _fill_from_doi_apis(result, url)
 
     return result
+
+
+def _page_date(value: Optional[str]):
+    """The date at the start of a page's publish time ("2026-12-12T14:05:55+00:00", "2024/03/01"), or None."""
+    m = re.match(r"\s*(\d{4})[-/](\d{1,2})[-/](\d{1,2})", value or "")
+    try:
+        return date(int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
+    except ValueError:
+        return None
+
+
+def _ld_objects(content: str) -> list:
+    """The JSON-LD objects in a page (<script type="application/ld+json">), lists and @graph flattened."""
+    out = []
+    for m in re.finditer(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', content, re.IGNORECASE | re.DOTALL):
+        try:
+            data = json.loads(m.group(1))
+        except ValueError:
+            continue
+        for d in data if isinstance(data, list) else [data]:
+            if isinstance(d, dict):
+                out += [g for g in d.get("@graph", []) if isinstance(g, dict)] or [d]
+    return out
+
+
+_ARTICLE_TYPES = {"Article", "BlogPosting", "NewsArticle", "ScholarlyArticle", "TechArticle", "SocialMediaPosting"}
+
+
+def _is_article(content: str, og_type: Optional[str]) -> bool:
+    if (og_type or "").lower() == "article":
+        return True
+    for d in _ld_objects(content):
+        types = d.get("@type")
+        if set(types if isinstance(types, list) else [types]) & _ARTICLE_TYPES:
+            return True
+    return False
+
+
+def _ld_value(content: str, key: str) -> str | None:
+    return next((d[key] for d in _ld_objects(content) if isinstance(d.get(key), str)), None)
+
+
+def _ld_authors(content: str) -> list[str]:
+    """Author names from the page's JSON-LD article (a person or a list of them, not the publisher)."""
+    for d in _ld_objects(content):
+        authors = d.get("author")
+        if not authors:
+            continue
+        names = [a.get("name") if isinstance(a, dict) else a for a in (authors if isinstance(authors, list) else [authors])]
+        names = [html.unescape(n).strip() for n in names if isinstance(n, str) and n.strip()]
+        if names:
+            return names
+    return []
+
+
+# Tracking parameters that newsletters and social sites add to a link; a stored page link keeps only the rest
+_TRACKING_PARAM = re.compile(r"^(utm_\w+|fbclid|gclid|mc_[ce]id|ref_src|triedRedirect|isFreemail|publication_id|post_id)$")
+
+
+def clean_page_url(url: str) -> str:
+    """The link without tracking parameters: a Substack email link carries utm_*, post_id, r=<reader id> ..."""
+    parts = urlsplit(url)
+    if not parts.query:
+        return url
+    substack = parts.hostname and parts.hostname.endswith(".substack.com")  # r= is the reader's id there
+    kept = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+            if not _TRACKING_PARAM.match(k) and not (substack and k == "r")]
+    return urlunsplit(parts._replace(query=urlencode(kept)))
 
 
 # An Elsevier article id (PII) in a link: ScienceDirect ".../pii/S0263224125022432", Cell ".../fulltext/

@@ -89,3 +89,46 @@ def test_regenerate_on_a_web_paper_reads_its_page_again(client, project):
         ProjectPaper.query.filter_by(paper_id=paper.id).delete()
         db.session.delete(paper)
         db.session.commit()
+
+
+SUBSTACK = ("<html><head><title>Plato&#x27;s Key Doesn&#x27;t Need Attention</title>"
+            '<meta data-rh="true" property="og:title" content="Plato&#x27;s Key Doesn&#x27;t Need Attention"/>'
+            '<meta data-rh="true" property="og:description" content="An RNN swaps facts with transformers."/>'
+            '<meta name="author" content="David Noel Ng" />'
+            '<script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-12-12T14:05:55+00:00",'
+            '"author":[{"@type":"Person","name":"David Noel Ng"}]}</script>'
+            "</head><body><p>Post text.</p></body></html>")
+
+
+def test_blog_post_metadata_is_decoded_with_author_date_and_description(monkeypatch):
+    """Substack, 2026-12-16: the title showed as "Plato&#x27;s Key", with no authors and no abstract."""
+    info = _extract(monkeypatch, SUBSTACK)
+    assert info["title"] == "Plato's Key Doesn't Need Attention"
+    assert info["authors"] == ["David Noel Ng"]
+    assert crawl._page_date(info["published"]).isoformat() == "2026-12-12"
+    assert info["description"] == "An RNN swaps facts with transformers."
+    assert info["abstract"] is None  # the description alone is no source for a summary
+    assert crawl.page_text_for_summary(info) == ""
+
+
+def test_meta_author_list_and_quotes_inside_content(monkeypatch):
+    page = ('<html><head><meta property="og:type" content="article"><meta name="description" content="It&#39;s the \'best\' one">'
+            '<meta name="author" content="Ada Lovelace and Alan Turing"></head><body></body></html>')
+    info = _extract(monkeypatch, page)
+    assert info["description"] == "It's the 'best' one"
+    assert info["authors"] == ["Ada Lovelace", "Alan Turing"]
+
+
+def test_page_link_loses_newsletter_tracking():
+    url = ("https://dnhkng.substack.com/p/platos-key?utm_source=post-email-title&publication_id=8147746&post_id=1"
+           "&utm_campaign=email-post-title&isFreemail=true&r=7vqzdw&triedRedirect=true&utm_medium=email")
+    assert crawl.clean_page_url(url) == "https://dnhkng.substack.com/p/platos-key"
+    assert crawl.clean_page_url("https://example.org/view?id=7&r=2&utm_source=x") == "https://example.org/view?id=7&r=2"
+    assert crawl.clean_page_url("https://example.org/a") == "https://example.org/a"
+
+
+def test_a_site_tagline_is_no_description(monkeypatch):
+    """Hugging Face's blog: every post's description is the site's tagline, and og:type says "website"."""
+    page = ('<html><head><meta property="og:type" content="website">'
+            '<meta name="description" content="We are on a journey to advance AI."></head><body></body></html>')
+    assert _extract(monkeypatch, page)["description"] is None

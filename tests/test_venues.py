@@ -28,6 +28,12 @@ class TestInfo:
         long = venues.info(_p(scholar_venue="Proceedings of the 15th International Joint Conference on NLP"))
         assert long["label"] == "International Joint Conference on NLP" and long["full"].startswith("Proceedings")
 
+    def test_blog_posts_added_by_hand(self):
+        blog = venues.info(_p(arxiv_id="web:a", source="web"))
+        assert (blog["kind"], blog["label"]) == ("web", "Blog post")
+        assert venues.info(_p(arxiv_id="web:a", source="web", doi="10.1/x"))["kind"] == "pre"  # a journal page
+        assert venues.info(_p(arxiv_id="web:a", source="web", scholar_venue="ICLR"))["kind"] == "peer"
+
     def test_preprints(self):
         assert venues.info(_p())["kind"] == "pre"
         assert venues.info(_p(arxiv_id="web:b", source="biorxiv"))["label"] == "Preprint"
@@ -64,10 +70,11 @@ def mixed_project(app):
                 ("2690.00003", {}, {}),
                 ("2690.00004", {}, {}),
                 ("2690.00005", {}, dict(manual_tag="related")),
-                ("2690.00006", dict(journal_ref="ICML 2019 (PMLR 97:2424-2433)"), dict(trashed_at=datetime.utcnow()))]
+                ("2690.00006", dict(journal_ref="ICML 2019 (PMLR 97:2424-2433)"), dict(trashed_at=datetime.utcnow())),
+                ("2690.00007", dict(source="web"), {})]  # a blog post: listed with the preprints
         ids = []
         for i, (aid, paper_kw, pp_kw) in enumerate(rows):
-            p = Paper(arxiv_id=aid, title=f"Venue paper {aid}", source="arxiv", **paper_kw)
+            p = Paper(arxiv_id=aid, title=f"Venue paper {aid}", **{"source": "arxiv", **paper_kw})
             db.session.add(p)
             db.session.flush()
             ids.append(p.id)
@@ -97,8 +104,9 @@ def _cards(html):
 def test_switch_filters_every_tab_and_counts_the_open_one(c, mixed_project):
     html = c.get("/projects/venue-proj").get_data(as_text=True)
     assert 'id="venue-switch"' in html
-    assert len(_cards(html)) == 6
-    # counts per tab: New 4 (2 peer incl. the workshop, 2 preprints), Collection 1 preprint, Trash 1 peer
+    assert len(_cards(html)) == 7
+    assert 'data-venue="Blog post" data-venue-kind="web"' in html
+    # counts per tab: New 5 (2 peer incl. the workshop, 2 preprints, a blog post), Collection 1 preprint, Trash 1 peer
     assert re.search(r'Peer-reviewed<span class="venue-switch-n" data-sec="new">2</span>'
                      r'<span class="venue-switch-n" data-sec="col">0</span><span class="venue-switch-n" data-sec="trash">1</span>', html)
     assert 'data-venue="Workshop · BioNLP@ACL" data-venue-kind="workshop"' in html
@@ -106,29 +114,30 @@ def test_switch_filters_every_tab_and_counts_the_open_one(c, mixed_project):
     peer = c.get("/projects/venue-proj/papers?venue=peer", headers={"HX-Request": "true"}).get_data(as_text=True)
     assert _cards(peer) == ["2690-00001", "2690-00002", "2690-00006"]
     assert "No peer-reviewed papers in Collection" in peer
-    assert '<span id="new-count" class="paper-tab-count" hx-swap-oob="true">4</span>' in peer  # tab counts stay totals
+    assert '<span id="new-count" class="paper-tab-count" hx-swap-oob="true">5</span>' in peer  # tab counts stay totals
 
     pre = c.get("/projects/venue-proj/papers?venue=pre", headers={"HX-Request": "true"}).get_data(as_text=True)
-    assert _cards(pre) == ["2690-00003", "2690-00004", "2690-00005"]
+    assert _cards(pre) == ["2690-00003", "2690-00004", "2690-00005", "2690-00007"]
     assert "No preprints in Trash" in pre
 
 
 def test_the_choice_is_kept_in_a_cookie_for_the_next_page_load(c, mixed_project):
     html = c.get("/projects/venue-proj").get_data(as_text=True)
-    assert len(_cards(html)) == 6  # All without a saved choice
+    assert len(_cards(html)) == 7  # All without a saved choice
     assert "'venue_filter=' + v + '; path=/projects/' + window._paperSlug" in html  # saved per project
     c.set_cookie("venue_filter", "pre")
     html = c.get("/projects/venue-proj").get_data(as_text=True)
-    assert _cards(html) == ["2690-00003", "2690-00004", "2690-00005"]
+    assert _cards(html) == ["2690-00003", "2690-00004", "2690-00005", "2690-00007"]
     assert re.search(r'aria-checked="true"\s+class="focus-ring is-on" onclick="setVenueFilter\(\'pre\'\)"', html)
     c.set_cookie("venue_filter", "nonsense")
-    assert len(_cards(c.get("/projects/venue-proj").get_data(as_text=True))) == 6
+    assert len(_cards(c.get("/projects/venue-proj").get_data(as_text=True))) == 7
 
 
 def test_card_names_where_the_venue_came_from(c, mixed_project):
     html = c.get("/projects/venue-proj").get_data(as_text=True)
     assert "NeurIPS 2026 <span class=\"venue-src\">· from the paper</span>" in html
     assert "Preprint <span class=\"venue-src\">· no venue found yet" in html
+    assert "Blog post <span class=\"venue-src\">· added from a web page" in html
     assert venues.PREPRINT_TIP.replace("'", "&#39;") in html  # the caveats on hovering "Preprints"
 
 
