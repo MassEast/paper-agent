@@ -269,6 +269,35 @@ class TestPass3RetryCap:
                 db.session.commit()
 
 
+    def test_blog_post_with_abstract_is_not_retried(self, app):
+        """A blog post (abstract from its description, no PDF on an open-access host) has nothing Pass 3
+        can fill in: it isn't fetched and never reaches the cap. Without an abstract it is (a blocked first read)."""
+        from app import db
+        from app.models import Paper
+        from app.crawl import backfill_missing_paper_metadata, web_enrich_can_help
+
+        url = "https://someone.substack.com/p/a-post"
+        assert not web_enrich_can_help(Paper(pdf_url=url, abstract="A post."))
+        assert web_enrich_can_help(Paper(pdf_url=url, abstract=None))
+        assert web_enrich_can_help(Paper(pdf_url="https://openreview.net/pdf?id=x", abstract="A paper."))
+        with app.app_context():
+            blog = Paper(arxiv_id="web:blog-post", title="A post", source="web", pdf_url=url, page_url=url,
+                         abstract="A post.", web_enrich_attempts=0)
+            db.session.add(blog)
+            db.session.commit()
+            try:
+                with patch("app.crawl._ArxivLockCtx"), patch("app.crawl.time.sleep"):
+                    with patch("app.crawl.arxiv.Client") as mock_arxiv_client:
+                        mock_arxiv_client.return_value.results.return_value = []
+                        with patch("app.crawl.get_citation_count", return_value=None):
+                            with patch("app.crawl.extract_paper_info_from_url") as mock_extract:
+                                backfill_missing_paper_metadata()
+                                assert all(c.args[0] != url for c in mock_extract.call_args_list)
+                assert blog.web_enrich_attempts == 0
+            finally:
+                db.session.delete(blog)
+                db.session.commit()
+
 class TestRetryWebEnrichRoute:
     """POST /paper/<id>/retry-web-enrich — the UI 'Retry' button for stuck web papers."""
 
@@ -414,6 +443,26 @@ class TestRetryButtonRendering:
                     db.session.delete(p)
                     db.session.commit()
 
+
+    def test_retry_button_hidden_for_blog_post(self, app, client, project):
+        """Retrying can't help a blog post with an abstract on a host we don't download PDFs from."""
+        from app import db
+        from app.models import Paper
+
+        with app.app_context():
+            paper = Paper(arxiv_id="web:template-blog", title="A post", source="web", web_enrich_attempts=3,
+                          pdf_url="https://someone.substack.com/p/a-post", abstract="A post.", authors="[]")
+            db.session.add(paper)
+            db.session.commit()
+            paper_id = paper.id
+            paper_obj = paper
+
+        try:
+            assert "PDF metadata failed" not in self._render_card(app, client, project, paper_obj)
+        finally:
+            with app.app_context():
+                db.session.delete(Paper.query.get(paper_id))
+                db.session.commit()
 
 class TestUserAgent:
     def test_http_client_sets_custom_user_agent(self):

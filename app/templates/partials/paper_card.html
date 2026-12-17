@@ -227,7 +227,7 @@
     </details>
     {% endif %}
 
-    {% if not pp.paper.is_arxiv and pp.paper.web_enrich_attempts and pp.paper.web_enrich_attempts >= max_web_enrich_attempts and (not pp.paper.page_count or not pp.paper.institutions_list) %}
+    {% if not pp.paper.is_arxiv and web_enrich_can_help(pp.paper) and pp.paper.web_enrich_attempts and pp.paper.web_enrich_attempts >= max_web_enrich_attempts and (not pp.paper.page_count or not pp.paper.institutions_list) %}
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs mb-3">
         
         <span style="color: var(--error); font-size: 0.75rem;"

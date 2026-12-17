@@ -69,6 +69,13 @@ def _is_open_access_pdf_domain(url: str) -> bool:
 
 
 MAX_WEB_ENRICH_ATTEMPTS = 3
+
+
+def web_enrich_can_help(paper) -> bool:
+    """Whether a Pass-3 attempt can still fill something in for a paper added by URL: the PDF download
+    for page count + institutions (open-access hosts only), or title/abstract for a page that was
+    blocked on the first read (no abstract yet). A blog post with its description as abstract has neither."""
+    return not paper.abstract or bool(paper.pdf_url and _is_open_access_pdf_domain(paper.pdf_url))
 FIGURE_REDO_PER_RUN = 25  # nightly backfill: older arXiv papers given Figure 1 from the PDF per run (4 runs a night)
 BIORXIV_FIGURE_DAYS = 30  # the nightly backfill looks for a bioRxiv paper's figure 1 until this long after posting
 # Nightly full-text re-read of New Papers screened from the abstract (refresh_from_full_text)
@@ -4179,7 +4186,8 @@ def backfill_missing_paper_metadata() -> int:
         or_(Paper.source.is_(None), Paper.source == "web"),  # added by hand; not crawl finds (bioRxiv, journal)
         or_(Paper.page_count.is_(None), Paper.institutions.is_(None)),
         Paper.web_enrich_attempts < MAX_WEB_ENRICH_ATTEMPTS,
-    ).limit(20).all()
+    ).all()
+    needs_web_enrich = [p for p in needs_web_enrich if web_enrich_can_help(p)][:20]
 
     if needs_web_enrich:
         _log.info("[backfill] %d web paper(s) need PDF metadata (capped at 20/run)", len(needs_web_enrich))
